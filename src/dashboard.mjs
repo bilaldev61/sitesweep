@@ -793,7 +793,7 @@ function buildResults({ payload, all, meta }) {
       command: 'sitesweep',
       rerenderOnly: 'sitesweep dashboard',
       instruments: {
-        journey: 'Playwright + helpers/vitals.ts + helpers/trace.ts (this machine, unthrottled)',
+        journey: 'puppeteer-core driving the installed Chrome, with an in-page web-vitals collector (this machine, unthrottled)',
         load: 'Lighthouse via helpers/audit.ts, under simulated slow-4G and a 4x CPU slowdown (see the lighthouse entry in package.json for the version)',
       },
     },
@@ -810,8 +810,8 @@ function buildResults({ payload, all, meta }) {
     baseline: payload.baseline,
     caveats: [
       'Lighthouse columns (perf, a11y, bp, seo, lcp, fcp, tbt, si, clsLab) are lab data under a simulated slow phone: 4x CPU slowdown, 150 ms RTT, 1638.4 kbps, cold cache, one navigation.',
-      'Journey columns (inp, cls, ttfb, interactions, clsShifts, longFrames) are this machine, unthrottled and warm, measured while a Playwright page scrolled and clicked once.',
-      `inp comes from a generic ${survey.brand.click}, not a shopper interaction. The rows in this file were collected with an Event Timing durationThreshold of ` +
+      'Journey columns (inp, cls, ttfb, interactions, clsShifts, longFrames) are this machine, unthrottled and warm, measured while Chrome (driven by puppeteer-core) loaded the page, scrolled it and clicked once.',
+      `inp comes from a generic ${survey.brand.click}, not a real visitor's interaction. The rows in this file were collected with an Event Timing durationThreshold of ` +
         [...new Set(all.map((row) => row.inpFloor))].sort((a, b) => a - b).join(' / ') +
         ` ms (the collector now uses ${EVENT_FLOOR_MS} ms, Chromium's floor; durations are quantised to 8 ms), so a row with no INP means the click answered faster than that row's floor - \`inpNote\` on the row says which, and \`inpFloor\` says what the row was measured against.`,
       'cls is the whole journey including the part after scrolling; clsLab is Lighthouse single-navigation CLS. They can disagree, and that split is informative.',
@@ -1218,7 +1218,7 @@ function render(payload) {
   <div class="dlg-body">
     <h3>Two kinds of numbers</h3>
     <p><b>Lab (Lighthouse):</b> LCP, CLS lab, FCP, TBT, Speed Index and the four scores. Measured under a <b>simulated slow phone</b>: Moto G Power class CPU (4x slowdown), 150&nbsp;ms RTT and 1.6&nbsp;Mbps, cold cache, one navigation - not what a visitor on your machine experienced. Tablet rows use a tablet viewport with Lighthouse's mobile emulation (Lighthouse has only mobile and desktop presets).</p>
-    <p><b>Journey (Chrome):</b> INP, CLS after scrolling and TTFB. <b>This machine, unthrottled, warm</b>, measured while a real browser scrolled the page and clicked. The click is a <b>generic ${esc(survey.brand.click)}, not a shopper's interaction</b>, so INP here is a floor, not a field measurement.</p>
+    <p><b>Journey (Chrome):</b> INP, CLS after scrolling and TTFB. <b>This machine, unthrottled, warm</b>, measured while a real browser scrolled the page and clicked. The click is a <b>generic ${esc(survey.brand.click)}, not a real visitor's interaction</b>, so INP here is a floor, not a field measurement.</p>
     <p>Neither is CrUX field data from real visitors. That comes from Google Search Console once the site is live.</p>
     <h3>Colours</h3>
     <div class="legend-row"><span class="st good">&#10003; Good</span><span class="st warn">&#9650; Needs improvement</span><span class="st bad">&#10005; Poor</span><span class="st na">&ndash; Not measured</span></div>
