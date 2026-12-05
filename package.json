@@ -1,0 +1,30 @@
+{
+  "name": "sitesweep",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Every page, every device: Core Web Vitals from a real journey plus Lighthouse, in one offline dashboard with before/after comparison.",
+  "type": "module",
+  "bin": {
+    "sitesweep": "bin/sitesweep.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "examples"
+  ],
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "types": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "chrome-launcher": "^1.2.3",
+    "lighthouse": "^13.6.0",
+    "puppeteer-core": "^25.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "typescript": "~5.9.3"
+  }
+}

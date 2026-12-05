@@ -1,0 +1,53 @@
+#!/usr/bin/env node
+import path from 'node:path'
+import process from 'node:process'
+
+const HELP = `sitesweep - every page, every device, Core Web Vitals and Lighthouse, one dashboard
+
+Usage:
+  sitesweep [run] [--mobile|--tablet|--desktop|--all] [--limit=N] [--dry-run] [--open]
+  sitesweep baseline [--force|--status|--backfill-live]
+  sitesweep dashboard
+
+Commands:
+  run        measure the site (the default)
+  baseline   pin the current results as the "before" half of the comparison
+  dashboard  re-render dashboard.html from the data on disk
+
+Options:
+  --config=<file>   the config to use (default: sitesweep.config.mjs, then survey.config.mjs, in this folder)
+  -h, --help        this text
+`
+
+const COMMANDS = new Set(['run', 'baseline', 'dashboard'])
+const args = process.argv.slice(2)
+
+if (args.includes('-h') || args.includes('--help')) {
+  console.log(HELP)
+  process.exit(0)
+}
+
+const configArg = args.find((arg) => arg.startsWith('--config='))
+if (configArg) process.env.SITESWEEP_CONFIG = path.resolve(configArg.slice('--config='.length))
+
+const command = COMMANDS.has(args[0]) ? args[0] : 'run'
+if (args[0] && !args[0].startsWith('-') && !COMMANDS.has(args[0])) {
+  console.error(`sitesweep: unknown command "${args[0]}".\n\n${HELP}`)
+  process.exit(1)
+}
+
+// The command modules read their flags from process.argv, as they did when they were scripts.
+const rest = args.filter((arg, index) => !(index === 0 && COMMANDS.has(arg)) && arg !== configArg)
+process.argv = [process.argv[0], process.argv[1], ...rest]
+
+try {
+  if (command === 'run') await import('../src/survey.mjs')
+  else if (command === 'baseline') await import('../src/baseline.mjs')
+  else {
+    const { rebuildDashboard } = await import('../src/dashboard.mjs')
+    process.exitCode = rebuildDashboard()
+  }
+} catch (error) {
+  console.error(error instanceof Error ? error.message : String(error))
+  process.exit(1)
+}
