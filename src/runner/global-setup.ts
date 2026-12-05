@@ -1,6 +1,6 @@
 import process from 'node:process'
 import survey from '../config.mjs'
-import { checkSafetyGuards, envKey, readTarget, resolveApiBaseUrl, resolveBaseUrl, usesExternalOrigin, workerCount } from './helpers/settings.ts'
+import { checkOrigin, envKey, readTarget, resolveApiBaseUrl, resolveBaseUrl, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { apiBudget, limitPerMinute } from './helpers/throttle.ts'
 
 /**
@@ -41,7 +41,7 @@ function pickValue(source: unknown, dottedPath: string): number | null {
 }
 
 async function globalSetup(): Promise<void> {
-  const warnings = checkSafetyGuards()
+  checkOrigin()
   const base = resolveBaseUrl()
   const target = readTarget()
   const api = resolveApiBaseUrl()
@@ -87,9 +87,8 @@ async function globalSetup(): Promise<void> {
   if (usesExternalOrigin()) {
     console.log(`[browser] measuring site.origin ${base} as served - nothing is built or started`)
   } else if (target !== 'custom') {
-    console.log(`[browser] ${target === 'preview' ? 'building and serving vite preview' : 'using the vite dev server'} at ${base}`)
+    console.log(`[browser] ${target === 'preview' ? 'building and serving the preview command' : 'using the dev server'} at ${base}`)
   }
-  for (const warning of warnings) console.warn(`[browser] WARNING ${warning}`)
 }
 
 export default globalSetup

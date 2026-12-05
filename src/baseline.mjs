@@ -37,7 +37,7 @@ const status = argv.includes('--status')
 const backfillLive = argv.includes('--backfill-live')
 
 const fail = (message) => {
-  console.error(`survey-baseline: ${message}\n`)
+  console.error(`sitesweep baseline: ${message}\n`)
   process.exit(1)
 }
 
@@ -164,8 +164,9 @@ if (status) {
   process.exit(0)
 }
 
-if (!existsSync(path.join(SOURCE, 'data', 'vitals'))) {
-  fail(`${path.relative(PROJECT, SOURCE)} has no survey data - run \`sitesweep\` first.`)
+const sourceRows = existsSync(path.join(SOURCE, 'data', 'vitals')) ? readdirSync(path.join(SOURCE, 'data', 'vitals')).filter((name) => name.endsWith('.json')).length : 0
+if (sourceRows === 0) {
+  fail(`${path.relative(PROJECT, SOURCE)} has no measured pages - run \`sitesweep\` first. An empty run is never pinned as the baseline.`)
 }
 if (existsSync(TARGET) && !force) {
   const meta = existsSync(path.join(TARGET, 'BASELINE.json')) ? JSON.parse(readFileSync(path.join(TARGET, 'BASELINE.json'), 'utf8')) : {}

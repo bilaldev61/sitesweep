@@ -33,7 +33,7 @@
  * runs locally, the reports are written to a git-ignored folder, and the dashboard is a static file.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import survey, { configSource, projectRoot } from './config.mjs'
@@ -59,6 +59,8 @@ const DEVICES = survey.devices.map((device) => String(device.name))
 const GENERATES_SITEMAP = !EXTERNAL && survey.pages.source === 'sitemap' && !SITEMAP_IS_URL && Boolean(survey.site.serve?.sitemap)
 
 const argv = process.argv.slice(2)
+/** Rows a results folder holds. A run that measured nothing leaves the folder behind with none. */
+const rowCount = (dir) => (existsSync(path.join(dir, 'data', 'vitals')) ? readdirSync(path.join(dir, 'data', 'vitals')).filter((name) => name.endsWith('.json')).length : 0)
 // `+ 3` is the two leading dashes and the `=`: `--limit=3` starts its value at index name + 3.
 const flagValue = (name) =>
   argv.find((arg) => arg.startsWith(`--${name}=`))?.slice(name.length + 3) ??
@@ -131,7 +133,7 @@ const plan = {
       : `${survey.pages.sitemap} (${GENERATES_SITEMAP ? 'regenerated now, not only when missing' : 'used as it stands'})`,
   baseline: existsSync(path.join(BASELINE, 'BASELINE.json'))
     ? `${survey.output.baseline}/ - this run will be compared against it`
-    : existsSync(path.join(ROOT, 'data', 'vitals'))
+    : rowCount(ROOT) > 0
       ? 'none pinned yet - the run on disk is snapshotted into the baseline folder first'
       : 'none, and nothing on disk to pin - the dashboard skips the comparison section',
   webServer: EXTERNAL ? 'none - site.origin is served by something else' : `${survey.site.serve.preview} (always a fresh build, never a reused server)`,
@@ -164,7 +166,8 @@ if (previewAlive) {
 // otherwise destroy the "before" half of the next comparison. It only ever fills an empty
 // baseline folder - a baseline you already pinned is never replaced by a run, or it would follow the
 // numbers instead of holding them still.
-if (!existsSync(path.join(BASELINE, 'BASELINE.json')) && existsSync(path.join(ROOT, 'data', 'vitals'))) {
+// Only a run that measured something: an empty one would become a "before" every later run is compared to.
+if (!existsSync(path.join(BASELINE, 'BASELINE.json')) && rowCount(ROOT) > 0) {
   console.log('survey: no pinned baseline exists, snapshotting the run that is on disk before it is cleared')
   const pinned = spawnSync(process.execPath, [path.join(import.meta.dirname, 'baseline.mjs')], { cwd: PROJECT, stdio: 'inherit' })
   if (pinned.status !== 0) console.log('survey: the snapshot failed - continuing, and this run will have nothing to compare against')
@@ -193,6 +196,12 @@ const run = spawnSync(
 const durationMs = Date.now() - started
 
 const finished = new Date().toISOString()
+
+if (rowCount(ROOT) === 0) {
+  // A summary of zero rows reads like a result ("identical on all 0 rows"); the error above is the result.
+  console.error(`\nsurvey: nothing was measured - see the error above. No dashboard written.`)
+  process.exit(run.status || 1)
+}
 writeFileSync(
   path.join(ROOT, 'run.json'),
   JSON.stringify({ startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, devices, exitCode: run.status, limit: limit || null }, null, 2),

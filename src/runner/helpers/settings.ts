@@ -1,11 +1,7 @@
 /**
- * Every switch the browser suite reads, in one place.
+ * Every switch the runner reads, in one place, and the rule for which site it may visit.
  *
- * The suite refuses to run rather than guessing: an automation that points at the
- * wrong host is how a "test" ends up writing to production data, so the origin check
- * lives here and is called from both the config factory and the global setup.
- *
- * What site is under test is not decided here: every value comes from survey.config.mjs.
+ * What site is measured is not decided here: every value comes from the config.
  */
 import survey, { configSource } from '../../config.mjs'
 
@@ -117,64 +113,26 @@ export function isLocalOrigin(url: string): boolean {
 }
 
 /**
- * The safety gate. Returns human-readable warnings, throws to abort the whole run.
+ * Which site this run may visit, and whether it is a live one.
  *
- * Two separate opt-ins exist because the two risks are different: `ALLOW_WRITE_OPS`
- * lets a journey create a cart row, `ALLOW_ENQUIRY_SUBMIT` lets a journey POST to
- * /contact. Both are meaningless against a host you do not control, so they are
- * refused there even when explicitly requested.
+ * sitesweep only reads pages: it loads each one, scrolls, and clicks the one button the config names.
+ * It never submits a form, signs in or buys anything. So a live site is measured when the config names
+ * it in `site.origin` - writing the URL there is the decision, and the run says so in one line.
+ *
+ * What is refused is a remote host the config does not name: one that arrived through the BASE_URL
+ * environment switch alone. A variable left over in a shell is how a run ends up on a site nobody
+ * chose, so that host has to be written into the config to be measured.
  */
-export function checkSafetyGuards(): string[] {
+export function checkOrigin(): { base: string; live: boolean } {
   const base = resolveBaseUrl()
-  const local = isLocalOrigin(base)
-  const warnings: string[] = []
-
-  if (!local) {
-    if (!flag('ALLOW_REMOTE')) {
-      throw new Error(
-        `Refusing to drive ${base}: the host is not local.\n` +
-          'Automated journeys must not run against production. Start the local stack, or\n' +
-          `point at a staging deployment with ${envKey('TARGET')}=custom + ${envKey('ALLOW_REMOTE')}=1.`,
-      )
-    }
-    if (envValue('CONFIRM_NOT_PRODUCTION') !== 'staging') {
-      throw new Error(
-        `Refusing to drive ${base}: a remote host needs a second confirmation.\n` +
-          `Set ${envKey('CONFIRM_NOT_PRODUCTION')}=staging once you have checked that this origin\n` +
-          'is a staging deployment with disposable data.',
-      )
-    }
-    warnings.push(`Remote origin ${base} accepted because ${envKey('ALLOW_REMOTE')}=1 and ${envKey('CONFIRM_NOT_PRODUCTION')}=staging.`)
-
-    // These two would create rows on a host someone else may be measuring, so a
-    // flag alone is not enough to unlock them.
-    if (flag('ALLOW_WRITE_OPS')) {
-      throw new Error(`${envKey('ALLOW_WRITE_OPS')} is only honoured on a local origin, so a run cannot add rows to a shared database.`)
-    }
-    if (flag('ALLOW_ENQUIRY_SUBMIT')) {
-      throw new Error(`${envKey('ALLOW_ENQUIRY_SUBMIT')} is only honoured on a local origin, so a test run can never queue a real enquiry.`)
-    }
-  }
-
-  if (flag('ALLOW_WRITE_OPS')) {
-    warnings.push(`${envKey('ALLOW_WRITE_OPS')} is on: the cart button is clicked and rows are created in the local database.`)
-  }
-  if (flag('ALLOW_ENQUIRY_SUBMIT')) {
-    warnings.push(`${envKey('ALLOW_ENQUIRY_SUBMIT')} is on: the contact form is really POSTed (to the local mail log).`)
-  }
-  if (process.env.CI) {
-    warnings.push('CI is set; the suite still refuses production origins and still skips writes by default.')
-  }
-
-  return warnings
-}
-
-export function allowsWriteOps(): boolean {
-  return flag('ALLOW_WRITE_OPS') && isLocalOrigin(resolveBaseUrl())
-}
-
-export function allowsEnquirySubmit(): boolean {
-  return flag('ALLOW_ENQUIRY_SUBMIT') && isLocalOrigin(resolveBaseUrl())
+  if (isLocalOrigin(base)) return { base, live: false }
+  const named = (survey.site.origin as string | null) ?? null
+  if (named && originOf(named).origin === originOf(base).origin) return { base, live: true }
+  throw new Error(
+    `Refusing to visit ${base}: it is not on this machine, and ${configSource} does not name it.\n` +
+      `To measure a live site, set it as site.origin in ${configSource} - for example\n` +
+      `    site: { origin: '${originOf(base).origin}' }`,
+  )
 }
 
 /**

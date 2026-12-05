@@ -1764,7 +1764,7 @@ export function rebuildDashboard() {
   // Before the first survey there is nothing to render, and "ENOENT while writing dashboard.html" is
   // a poor way to say so.
   if (!existsSync(path.join(root, 'data', 'vitals'))) {
-    console.error(`survey-dashboard: no survey data in ${path.relative(process.cwd(), root)} - run \`sitesweep\` first.`)
+    console.error(`sitesweep dashboard: no survey data in ${path.relative(process.cwd(), root)} - run \`sitesweep\` first.`)
     return 1
   }
   const runFile = path.join(root, 'run.json')

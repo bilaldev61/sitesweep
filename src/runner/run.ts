@@ -8,7 +8,7 @@ import type { DeviceProfile } from './devices.ts'
 import globalSetup from './global-setup.ts'
 import { auditRoutes, type AuditTarget, type RouteAudit } from './helpers/audit.ts'
 import { findChrome } from './helpers/chrome.ts'
-import { envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
+import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { surveyPages, type PageType, type SurveyPage } from './helpers/sitemap.ts'
 import { RATE_LIMIT_WINDOW_MS, apiBudget, recordApiCalls, waitForApiHeadroom } from './helpers/throttle.ts'
 import { formatTraceSize, startChromeTrace, type CdpSessionLike } from './helpers/trace.ts'
@@ -511,7 +511,7 @@ async function lighthousePass(profile: DeviceProfile, baseUrl: string, pages: Su
   }
   console.log(`  [lighthouse:${profile.name}] ${reported} of ${targets.length} routes reported`)
   if (failure) return `Lighthouse (${profile.name}) stopped early: ${failure}`
-  if (reported !== targets.length) return `Lighthouse (${profile.name}): only ${reported} of ${targets.length} pages produced a report`
+  if (reported !== targets.length) return `Lighthouse (${profile.name}): only ${reported} of ${targets.length} pages produced a report - the [audit] lines above name the ones skipped`
   return null
 }
 
@@ -529,6 +529,12 @@ async function main(): Promise<number> {
   const devices = requestedDevices()
   const traceMode = surveyTraces()
   const chromePath = findChrome()
+
+  if (checkOrigin().live) {
+    // One visit for the journey, one for Lighthouse, per page per device.
+    const loads = pages.length * devices.length * (lighthouseAudits() ? 2 : 1)
+    console.log(`[survey] measuring a live site: ${baseUrl} - read-only visits (load, scroll, one click), about ${loads} page loads`)
+  }
 
   const server = usesExternalOrigin() ? null : await startServer(baseUrl)
   const failures: string[] = []

@@ -62,6 +62,10 @@ sitesweep --config=other.mjs   # use another config file
 sitesweep either measures a site that is already running (`site.origin`), or runs a command that
 builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
 
+`site.origin` can be a live site. sitesweep only reads pages - it loads each one, scrolls, and clicks
+the one button you name; it never submits forms, signs in or buys anything - and it prints how many
+page loads a run will make. Ask before you sweep a site that is not yours.
+
 ## Config
 
 A config only needs what is particular to your site; everything else has a default. This one is

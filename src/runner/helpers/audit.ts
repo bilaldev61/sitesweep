@@ -99,6 +99,9 @@ const METRIC_AUDITS = {
 
 const METRIC_IDS: ReadonlySet<string> = new Set(Object.values(METRIC_AUDITS))
 
+/** Audits already reported for an unexpected details shape, so the warning prints once per run. */
+const warnedShapes = new Set<string>()
+
 /** The three categories whose failing audits become `checks`. Performance has `findings` instead. */
 const CHECK_CATEGORIES = survey.lab.checkCategories
 
@@ -183,8 +186,12 @@ function describeSaving(audit: Record<string, unknown>): { text: string; named: 
   const items = Array.isArray(rawItems) ? rawItems : []
   if (rawItems != null && !Array.isArray(rawItems)) {
     // Say which audit it was instead of silently dropping its savings, so the shape can be named in a
-    // report rather than guessed at after the fact.
-    console.warn(`[audit] "${String(audit.title ?? '?')}" reported details.items as ${typeof rawItems}, not an array - its per-item savings were skipped`)
+    // report rather than guessed at after the fact - once per audit per run, not once per page.
+    const title = String(audit.title ?? '?')
+    if (!warnedShapes.has(title)) {
+      warnedShapes.add(title)
+      console.warn(`[audit] "${title}" reported details.items as ${typeof rawItems}, not an array - its per-item savings are skipped (shown once)`)
+    }
   }
   const itemMs = items.reduce((total, item) => total + (item.wastedMs ?? 0), 0)
   const itemBytes = items.reduce((total, item) => total + (item.wastedBytes ?? 0), 0)
@@ -290,17 +297,36 @@ export async function auditRoutes(opts: {
 
     const audits: RouteAudit[] = []
 
+    // One Lighthouse run, or the reason it produced nothing usable.
+    const auditOnce = async (url: string): Promise<{ result: LighthouseResult } | { error: string }> => {
+      try {
+        const result: LighthouseResult = await lighthouse(url, flags, formFactor === 'desktop' ? desktopConfig : undefined)
+        const lhr = result?.lhr
+        if (!lhr) return { error: `no report came back - is the site up on ${baseUrl}?` }
+        if (lhr.runtimeError && lhr.runtimeError.code !== 'NO_ERROR') return { error: `${lhr.runtimeError.code} - ${lhr.runtimeError.message}` }
+        return { result }
+      } catch (error) {
+        return { error: error instanceof Error ? error.message : String(error) }
+      }
+    }
+
     for (const route of routes) {
       const url = `${baseUrl.replace(/\/$/, '')}${route.pathname}`
-      const result: LighthouseResult = await lighthouse(url, flags, formFactor === 'desktop' ? desktopConfig : undefined)
-      const lhr = result?.lhr
-
-      if (!lhr) {
-        throw new Error(`Lighthouse returned no report for ${url} (${route.label}). Is the preview server up on ${baseUrl}?`)
+      // Lighthouse fails now and then for reasons of its own (NO_NAVSTART, a dropped trace): it says to
+      // run it again, so it gets one more try. A page that fails twice is named and skipped - one bad
+      // page must not cost the rest of the pass its scores.
+      let attempt = await auditOnce(url)
+      if ('error' in attempt) {
+        console.log(`[audit] ${route.pathname}: ${attempt.error.split('\n')[0]} - trying once more`)
+        attempt = await auditOnce(url)
       }
-      if (lhr.runtimeError && lhr.runtimeError.code !== 'NO_ERROR') {
-        throw new Error(`Lighthouse could not audit ${url}: ${lhr.runtimeError.code} - ${lhr.runtimeError.message}`)
+      if ('error' in attempt) {
+        console.log(`[audit] ${route.pathname}: failed twice, skipped - ${attempt.error.split('\n')[0]}`)
+        continue
       }
+      // auditOnce only returns a result once it has checked that the report is there.
+      const result = attempt.result!
+      const lhr = result.lhr!
 
       const settings = lhr.configSettings
       const cs = settings.screenEmulation ?? { width: 0, height: 0, deviceScaleFactor: 1 }
