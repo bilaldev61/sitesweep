@@ -1,7 +1,7 @@
 {
   "name": "sitesweep",
   "version": "0.1.0",
-  "description": "Every page, every device: Core Web Vitals from a real journey plus Lighthouse, in one offline dashboard with before/after comparison.",
+  "description": "Check every page of your site at once - speed (Core Web Vitals), accessibility, SEO and browser errors - in one offline dashboard with before/after comparison.",
   "type": "module",
   "bin": {
     "sitesweep": "bin/sitesweep.mjs"

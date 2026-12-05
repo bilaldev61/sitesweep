@@ -1,22 +1,40 @@
 # sitesweep
 
-Test every page of your site, on every device, before you deploy - and see the result in one dashboard.
+**Check every page of your site at once - speed, accessibility, SEO and errors - instead of one URL at a time.**
 
-For each page and each device (desktop, mobile, tablet by default) sitesweep:
+PageSpeed Insights and Lighthouse test one page per run. A site with 50 pages, checked on phone,
+tablet and desktop, is 150 runs by hand - so most people test the homepage and hope the rest is fine.
 
-1. opens the page in your installed Chrome, scrolls it, and makes one real click, recording Core Web
-   Vitals (LCP, INP, CLS, FCP, TTFB) from that journey, with what moved and what blocked;
-2. runs Lighthouse on it (simulated slow 4G and a 4x slower CPU) for the lab scores and failed checks;
-3. writes everything into a single offline `dashboard.html`, and compares it with a pinned "before" run
-   so you can see what your fixes changed.
+sitesweep reads your sitemap (or a list of pages) and tests all of them in one command:
 
-It uses the Chrome you already have (through `puppeteer-core` and `chrome-launcher`), so there is no
-browser download. Nothing is uploaded anywhere.
+```sh
+npx sitesweep --all
+```
+
+You get one dashboard that shows which pages have problems, what is wrong on each one, and which
+problems repeat across many pages - so one fix can solve dozens of pages at once.
+
+![The Issues view: each problem listed once, with how many pages it affects](https://raw.githubusercontent.com/bilaldev61/sitesweep/main/docs/dashboard-issues.png)
+
+## What it checks on every page
+
+- **Speed - Core Web Vitals** (LCP, INP, CLS, FCP, TTFB), measured while it scrolls the page and clicks
+  a button you choose, as a visitor would - including *what* moved the layout and *what* slowed the click
+- **Lighthouse** scores and failed checks for performance, accessibility, SEO and best practices,
+  under a simulated slow phone on a 4G connection
+- **Browser errors** - console errors, images and scripts that failed to load, uncaught exceptions
+- **Before / after** - pin a run, make your fixes, run again, and see exactly what improved or got
+  worse, with the normal run-to-run noise filtered out
+
+![The Overview: Core Web Vitals and Lighthouse scores across every page](https://raw.githubusercontent.com/bilaldev61/sitesweep/main/docs/dashboard-overview.png)
+
+Runs on your own machine with the Chrome you already have. No browser download, no account, and
+nothing is uploaded anywhere.
 
 ## Requirements
 
 - Node.js 22.18 or newer
-- Google Chrome installed (or set `<PREFIX>_CHROME_PATH` to a Chrome or Chromium binary)
+- Google Chrome installed (or set `SITESWEEP_CHROME_PATH` to a Chrome or Chromium binary)
 
 ## Quick start
 
