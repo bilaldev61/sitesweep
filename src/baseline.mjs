@@ -29,8 +29,8 @@ import process from 'node:process'
 import survey, { projectRoot } from './config.mjs'
 
 const PROJECT = projectRoot
-const SOURCE = path.join(PROJECT, String(survey.output.results))
-const TARGET = path.join(PROJECT, String(survey.output.baseline))
+const SOURCE = path.resolve(PROJECT, String(survey.output.results))
+const TARGET = path.resolve(PROJECT, String(survey.output.baseline))
 const argv = process.argv.slice(2)
 const force = argv.includes('--force')
 const status = argv.includes('--status')

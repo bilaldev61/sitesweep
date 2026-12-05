@@ -1,4 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs'
+import { gunzipSync } from 'node:zlib'
 import path from 'node:path'
 import survey, { configSource, projectRoot } from '../../config.mjs'
 import { surveyLimit } from './settings.ts'
@@ -14,9 +15,9 @@ import { surveyLimit } from './settings.ts'
  * the one the generator builds from the running site. Reading it here means the survey and the
  * search engines see the same set, and a new route turns up in the next census by itself.
  *
- * Why from disk instead of over HTTP: Playwright collects tests synchronously when it loads a
- * spec file, and one test per page is what makes a failure name the page it happened on. A fetch
- * would have to be awaited before `test()` could be called, which Playwright does not allow.
+ * `pages.sitemap` is a file in the project or a URL. Either may be a sitemap index - the form
+ * WordPress, Shopify and most large sites publish, a list of further sitemaps rather than of pages - in
+ * which case every child is followed (see readLocs). `.xml.gz` is read as well as `.xml`.
  *
  * Why pathnames and never the host: `<loc>` carries whatever the generator was told when the file
  * was written, and `sitesweep` measures the origin the config started. Keeping only the
@@ -35,10 +36,40 @@ export type SurveyPage = {
   label: string
 }
 
-/** frontend root, resolved from this file so the read does not depend on the working directory. */
-const PROJECT = projectRoot
-const SITEMAP_FILE = path.join(PROJECT, String(survey.pages.sitemap))
-const ROBOTS_FILE = path.join(PROJECT, String(survey.pages.robots))
+const isUrl = (value: string) => /^https?:\/\//i.test(value)
+/** A URL as written, or a file resolved against the config's folder. */
+const locate = (value: unknown) => (isUrl(String(value)) ? String(value) : path.resolve(projectRoot, String(value)))
+const SITEMAP_SOURCE = locate(survey.pages.sitemap)
+const ROBOTS_SOURCE = survey.pages.robots ? locate(survey.pages.robots) : null
+
+/** Sitemap indexes can nest; real ones stop at two levels, and a loop must not run forever. */
+const MAX_DEPTH = 3
+/** A guard against an index that lists thousands of children (a 50k-product store's archive). */
+const MAX_SITEMAPS = 200
+
+const FETCH_TIMEOUT_MS = 20_000
+
+/** Reads a file or a URL; gunzips when the bytes say gzip, whatever the name says. */
+async function readSource(source: string): Promise<string | null> {
+  let bytes: Buffer
+  if (isUrl(source)) {
+    const response = await fetch(source, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).catch((error: unknown) => {
+      throw new Error(`could not fetch ${source}: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    if (response.status === 404) return null
+    if (!response.ok) throw new Error(`${source} answered HTTP ${response.status}`)
+    bytes = Buffer.from(await response.arrayBuffer())
+  } else {
+    if (!existsSync(source)) return null
+    bytes = readFileSync(source)
+  }
+  return (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes).toString('utf8')
+}
+
+const decodeXml = (value: string) =>
+  value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+
+const locsIn = (xml: string) => Array.from(xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?\s*<\/loc>/gi), (match) => decodeXml(match[1]))
 
 /**
  * Login-only paths, straight from robots.txt.
@@ -47,9 +78,11 @@ const ROBOTS_FILE = path.join(PROJECT, String(survey.pages.robots))
  * the survey re-applies the exclusion instead of trusting the file above it: an authenticated page
  * renders a redirect rather than content, and Lighthouse would score the redirect.
  */
-function readDisallowed(file = ROBOTS_FILE): string[] {
-  if (!existsSync(file)) return []
-  return readFileSync(file, 'utf8')
+async function readDisallowed(): Promise<string[]> {
+  if (!ROBOTS_SOURCE) return []
+  const text = await readSource(ROBOTS_SOURCE).catch(() => null)
+  if (text === null) return []
+  return text
     .split(/\r?\n/)
     .map((line) => line.replace(/#.*$/, '').trim())
     .filter((line) => /^disallow:/i.test(line))
@@ -57,21 +90,73 @@ function readDisallowed(file = ROBOTS_FILE): string[] {
     .filter((value) => value.length > 1)
 }
 
-function readLocs(file = SITEMAP_FILE): string[] {
-  if (!existsSync(file)) {
-    throw new Error(
-      `${file} does not exist, so there is no page list to survey.\n` +
-        'Capture it from the running site first:\n\n' +
-        `    ${survey.site.serve.sitemap}\n\n` +
+/**
+ * Where a child sitemap named by an index is read from.
+ *
+ * An index written for production names its children by their production URL, while the run may be
+ * measuring a local build. So a child is read from a file of the same name beside a local index when
+ * one exists (a site that saves its sitemaps saves them together), and fetched from where the index
+ * says only when it does not.
+ */
+function childSource(parent: string, loc: string): string {
+  if (!isUrl(parent)) {
+    const name = path.basename(new URL(loc, 'http://local/').pathname)
+    const sibling = path.join(path.dirname(parent), name)
+    if (name && existsSync(sibling)) return sibling
+  }
+  return isUrl(loc) ? loc : isUrl(parent) ? new URL(loc, parent).href : path.join(path.dirname(parent), loc)
+}
+
+/** Every page `<loc>` reachable from the configured sitemap, following sitemap indexes. */
+async function readLocs(): Promise<{ locs: string[]; sitemaps: number; skipped: string[] }> {
+  const missing = () =>
+    new Error(
+      `${SITEMAP_SOURCE} does not exist, so there is no page list to survey.\n` +
+        (survey.site.serve?.sitemap ? `Capture it from the running site first:\n\n    ${survey.site.serve.sitemap}\n\n` : '') +
         `Or name the pages in ${configSource} (pages.source = 'urls', pages.urls = [...]).`,
     )
-  }
-  const xml = readFileSync(file, 'utf8')
   const locs: string[] = []
-  for (const match of xml.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)) locs.push(match[1])
-  if (locs.length === 0)
-    throw new Error(`${file} contains no <loc> entries - run \`${survey.site.serve.sitemap}\` to regenerate it.`)
-  return locs
+  const skipped: string[] = []
+  const visited = new Set<string>()
+
+  const walk = async (source: string, depth: number): Promise<void> => {
+    if (visited.has(source)) return
+    if (visited.size >= MAX_SITEMAPS) {
+      skipped.push(`${source} (over the ${MAX_SITEMAPS}-sitemap limit)`)
+      return
+    }
+    visited.add(source)
+    const isRoot = depth === 0
+    let xml: string | null
+    try {
+      xml = await readSource(source)
+    } catch (error) {
+      if (isRoot) throw error
+      skipped.push(`${source} (${error instanceof Error ? error.message : String(error)})`)
+      return
+    }
+    if (xml === null) {
+      if (isRoot) throw missing()
+      skipped.push(`${source} (not found)`)
+      return
+    }
+    if (/<sitemapindex[\s>]/i.test(xml)) {
+      if (depth >= MAX_DEPTH) {
+        skipped.push(`${source} (nested more than ${MAX_DEPTH} levels deep)`)
+        return
+      }
+      for (const child of locsIn(xml)) await walk(childSource(source, child), depth + 1)
+      return
+    }
+    locs.push(...locsIn(xml))
+  }
+
+  await walk(SITEMAP_SOURCE, 0)
+  if (locs.length === 0) {
+    const why = skipped.length ? ` - every child sitemap failed:\n  ${skipped.join('\n  ')}` : ''
+    throw new Error(`${SITEMAP_SOURCE} lists no pages${why}` + (survey.site.serve?.sitemap ? `\nRegenerate it with: ${survey.site.serve.sitemap}` : ''))
+  }
+  return { locs, sitemaps: visited.size, skipped }
 }
 
 /** Trailing slash, except on the root, so `/products/` and `/products` become one page. */
@@ -122,19 +207,19 @@ let cached: SurveyPage[] | null = null
  * that is genuinely missing lands as a page. `source` alone was either/or, which forced a census to
  * inherit an SEO inventory's blind spots.
  *
- * Memoised: it is read once at collection time for each spec file and again inside the tests, and
- * a second parse of the same 300-line file would only add a chance to disagree with the first.
+ * Memoised, so every caller in a run sees the one list - a sitemap fetched twice could differ.
  */
-export function surveyPages(): SurveyPage[] {
+export async function surveyPages(): Promise<SurveyPage[]> {
   if (cached) return cached
 
   const fromSitemap = survey.pages.source !== 'urls'
   const extras = (survey.pages.extraUrls as string[] | undefined) ?? []
+  const read = fromSitemap ? await readLocs() : null
   const entries = [
-    ...(fromSitemap ? readLocs() : (survey.pages.urls as string[])).map((url) => ({ url, extra: false })),
+    ...(read ? read.locs : (survey.pages.urls as string[])).map((url) => ({ url, extra: false })),
     ...extras.map((url) => ({ url, extra: true })),
   ]
-  const disallowed = readDisallowed()
+  const disallowed = await readDisallowed()
   const seen = new Set<string>()
   const pages: SurveyPage[] = []
   let droppedQuery = 0
@@ -172,7 +257,7 @@ export function surveyPages(): SurveyPage[] {
   const taken = limit > 0 ? pages.slice(0, limit) : pages
 
   const notes = [
-    `${taken.length} pages from ${fromSitemap ? path.relative(process.cwd(), SITEMAP_FILE) : `${configSource} (pages.urls)`}`,
+    `${taken.length} pages from ${read ? `${isUrl(SITEMAP_SOURCE) ? SITEMAP_SOURCE : path.relative(process.cwd(), SITEMAP_SOURCE)}${read.sitemaps > 1 ? ` (${read.sitemaps} sitemap files, from an index)` : ''}` : `${configSource} (pages.urls)`}`,
     `dropped ${droppedQuery} query-string ${droppedQuery === 1 ? 'variant' : 'variants'}`,
     `dropped ${droppedAuth} login-only ${droppedAuth === 1 ? 'path' : 'paths'} (robots.txt Disallow)`,
     `dropped ${droppedHost} duplicate ${droppedHost === 1 ? 'path' : 'paths'}`,
@@ -182,6 +267,7 @@ export function surveyPages(): SurveyPage[] {
   ]
   if (limit > 0) notes.push(`limited to --limit=${limit}`)
   console.log(`[survey] ${notes.join(', ')}`)
+  if (read?.skipped.length) console.log(`[survey] ${read.skipped.length} sitemap(s) could not be read and were skipped:\n  ${read.skipped.join('\n  ')}`)
 
   cached = taken
   return taken

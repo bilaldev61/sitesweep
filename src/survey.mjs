@@ -45,16 +45,18 @@ const envKey = (name) => `${survey.envPrefix}_${name}`
 // Not `test-results/survey`: Playwright clears its own output directory before every run, so a
 // journey test started after this one would erase forty minutes of measurement. The census keeps a
 // directory of its own, git-ignored like the test output it replaced.
-const ROOT = path.join(PROJECT, String(survey.output.results))
-const BASELINE = path.join(PROJECT, String(survey.output.baseline))
-const SITEMAP_FILE = path.join(PROJECT, String(survey.pages.sitemap))
+const ROOT = path.resolve(PROJECT, String(survey.output.results))
+const BASELINE = path.resolve(PROJECT, String(survey.output.baseline))
+const SITEMAP_IS_URL = /^https?:\/\//i.test(String(survey.pages.sitemap))
+const SITEMAP_FILE = path.resolve(PROJECT, String(survey.pages.sitemap))
 // A named origin means "somebody else serves this" - staging, a local WordPress - so nothing is
 // built, nothing is cleared to make room, and nothing is refused because a port is busy.
 const EXTERNAL = Boolean(survey.site.origin)
 const ORIGIN = String(survey.site.origin || survey.site.previewOrigin)
 const DEVICES = survey.devices.map((device) => String(device.name))
 /** Only true when the census gets its page list from a file this repo can generate. */
-const GENERATES_SITEMAP = !EXTERNAL && survey.pages.source === 'sitemap'
+// A sitemap given as a URL is read where it lives, and a config with no generator has nothing to run.
+const GENERATES_SITEMAP = !EXTERNAL && survey.pages.source === 'sitemap' && !SITEMAP_IS_URL && Boolean(survey.site.serve?.sitemap)
 
 const argv = process.argv.slice(2)
 // `+ 3` is the two leading dashes and the `=`: `--limit=3` starts its value at index name + 3.

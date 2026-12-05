@@ -37,7 +37,7 @@ import { COLLECTOR, attributionLines, finishVitals, formatVitals, installVitalCo
  */
 
 const PROJECT = projectRoot
-const SURVEY_DIR = path.join(PROJECT, String(survey.output.results))
+const SURVEY_DIR = path.resolve(PROJECT, String(survey.output.results))
 const VITALS_DIR = path.join(SURVEY_DIR, 'data', 'vitals')
 const AUDIT_DIR = path.join(SURVEY_DIR, 'data', 'audit')
 const SHOT_DIR = path.join(SURVEY_DIR, 'shots')
@@ -488,7 +488,7 @@ async function main(): Promise<number> {
 
   await globalSetup()
   const baseUrl = resolveBaseUrl().replace(/\/$/, '')
-  const pages = surveyPages()
+  const pages = await surveyPages()
   const devices = requestedDevices()
   const traceMode = surveyTraces()
   const chromePath = findChrome()
