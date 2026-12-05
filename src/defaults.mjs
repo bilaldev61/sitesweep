@@ -1,0 +1,137 @@
+/**
+ * What a config gets for every field it leaves out.
+ *
+ * A site's config only has to say what is particular to it - its name, how to reach it, where its page
+ * list comes from, the one thing to click. Everything here is generic: Google's published thresholds,
+ * three common viewports, and the collector's mechanics. examples/bstore.config.mjs spells out every
+ * field with the reasoning behind it, for when a default needs changing.
+ *
+ * Objects are merged field by field (so `journey: { click: ... }` keeps the default scroll settings);
+ * arrays and plain values replace the default outright.
+ */
+export default {
+  brand: {
+    site: 'My site',
+    title: 'sitesweep - every page, every metric',
+    label: 'sitesweep',
+    /** What the one measured click is called in the report. */
+    click: 'measured click',
+  },
+
+  /** Prefix of the environment switches: SITESWEEP_WORKERS, SITESWEEP_CHROME_PATH, ... */
+  envPrefix: 'SITESWEEP',
+
+  site: {
+    /** A running site to measure. When set, nothing is built or served. */
+    origin: null,
+    devOrigin: null,
+    /** Where `serve.preview` answers when origin is null. */
+    previewOrigin: 'http://localhost:4173',
+    /** A JSON API, only used by `pages.probe`. */
+    apiOrigin: null,
+    serve: { preview: null, dev: null, sitemap: null },
+    /** Printed when something the run needs is not running. */
+    startHint: 'start the site first',
+  },
+
+  pages: {
+    /** 'urls' = the list below; 'sitemap' = read `sitemap` (a file or a URL, plain or an index). */
+    source: 'urls',
+    sitemap: 'sitemap.xml',
+    robots: null,
+    urls: ['/'],
+    extraUrls: [],
+    /** First matching pattern names a page's type; the dashboard groups by it. */
+    types: [{ type: 'home', pattern: '^/$' }],
+    fallbackType: 'page',
+    /** An API request that must return content before a run starts. Null = no check. */
+    probe: null,
+  },
+
+  journey: {
+    ready: {
+      /** Page types that render a grid of cards after load, and the grid's selector. */
+      gridTypes: [],
+      gridSelector: null,
+      /** An element every page shows once the app has rendered; null = wait for the network to go quiet. */
+      shellSelector: null,
+      idleTimeoutMs: 20000,
+    },
+    scrollSteps: 4,
+    settleMs: 500,
+    topSettleMs: 300,
+    thumb: { height: 320, quality: 45 },
+    /**
+     * The one interaction INP is measured from, found like a screen reader would: a role and a pattern
+     * matched against the accessible name. Null = no click, and INP is not measured.
+     * @type {{ role: string, namePattern: string, flags: string } | null}
+     */
+    click: null,
+  },
+
+  collector: { globalName: '__sitesweepVitals', eventFloorMs: 16, legacyEventFloorMs: 40 },
+
+  /** API rate limiting to stay under. 0 = the site does not throttle; no pacing. */
+  budgets: {
+    rateLimitPerMinute: 0,
+    headroomFactor: 0.75,
+    minPerWorker: 5,
+    windowMs: 60000,
+    typicalSpend: 14,
+    apiPathPrefix: null,
+    throttleText: null,
+    workers: 1,
+  },
+
+  /** The first device is the one measured when no device flag is given. */
+  devices: [
+    { name: 'mobile', label: 'Mobile 390x844', base: 'Pixel 7', viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, formFactor: 'mobile' },
+    { name: 'tablet', label: 'Tablet 820x1180', base: 'Desktop Chrome', viewport: { width: 820, height: 1180 }, deviceScaleFactor: 2, isMobile: false, hasTouch: true, formFactor: 'mobile' },
+    { name: 'desktop', label: 'Desktop 1920x1080', base: 'Desktop Chrome', viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, isMobile: false, hasTouch: false, formFactor: 'desktop' },
+  ],
+
+  /** Below this CSS width a site usually shows its phone layout. */
+  phoneChromeBelow: 640,
+
+  /** A journey over either limit keeps its Chrome performance trace. */
+  trace: { inpMs: 200, cls: 0.1 },
+
+  lab: {
+    auditCategories: ['performance', 'accessibility', 'best-practices', 'seo'],
+    checkCategories: ['accessibility', 'best-practices', 'seo'],
+    unjudgedModes: ['manual', 'notApplicable', 'error', 'informative'],
+    failBelow: 0.9,
+  },
+
+  /** Google's good / poor cut-offs. */
+  thresholds: { lcp: [2500, 4000], fcp: [1800, 3000], tbt: [200, 600], si: [3400, 5800], inp: [200, 500], ttfb: [800, 1800], cls: [0.1, 0.25] },
+  categoryBands: [90, 50],
+
+  /**
+   * How far a number moves between two runs of unchanged code ([typical, large]). A change inside it
+   * is reported as noise, not as a fix or a regression. These were measured on one site and machine:
+   * run sitesweep three times without changing anything and replace them with your own spread.
+   */
+  noise: {
+    lcp: [259, 631],
+    fcp: [142, 518],
+    tbt: [65, 157],
+    si: [252, 1019],
+    clsLab: [0.078, 0.196],
+    perf: [7, 14],
+    a11y: [0, 0],
+    bp: [0, 0],
+    seo: [0, 0],
+    inp: null,
+    cls: null,
+    ttfb: null,
+    provenance: 'sitesweep defaults - measured on another site; re-measure for yours',
+  },
+
+  output: {
+    results: 'sitesweep-results',
+    baseline: 'sitesweep-baseline',
+    schema: 'sitesweep/2',
+    baselineSchema: 'sitesweep-baseline/1',
+  },
+}

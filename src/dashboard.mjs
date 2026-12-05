@@ -1218,7 +1218,7 @@ function render(payload) {
   <div class="dlg-body">
     <h3>Two kinds of numbers</h3>
     <p><b>Lab (Lighthouse):</b> LCP, CLS lab, FCP, TBT, Speed Index and the four scores. Measured under a <b>simulated slow phone</b>: Moto G Power class CPU (4x slowdown), 150&nbsp;ms RTT and 1.6&nbsp;Mbps, cold cache, one navigation - not what a visitor on your machine experienced. Tablet rows use a tablet viewport with Lighthouse's mobile emulation (Lighthouse has only mobile and desktop presets).</p>
-    <p><b>Journey (Playwright):</b> INP, CLS after scrolling and TTFB. <b>This machine, unthrottled, warm</b>, measured while a real browser scrolled the page and clicked. The click is a <b>generic ${esc(survey.brand.click)}, not a shopper's interaction</b>, so INP here is a floor, not a field measurement.</p>
+    <p><b>Journey (Chrome):</b> INP, CLS after scrolling and TTFB. <b>This machine, unthrottled, warm</b>, measured while a real browser scrolled the page and clicked. The click is a <b>generic ${esc(survey.brand.click)}, not a shopper's interaction</b>, so INP here is a floor, not a field measurement.</p>
     <p>Neither is CrUX field data from real visitors. That comes from Google Search Console once the site is live.</p>
     <h3>Colours</h3>
     <div class="legend-row"><span class="st good">&#10003; Good</span><span class="st warn">&#9650; Needs improvement</span><span class="st bad">&#10005; Poor</span><span class="st na">&ndash; Not measured</span></div>

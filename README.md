@@ -18,12 +18,21 @@ browser download. Nothing is uploaded anywhere.
 - Node.js 22.18 or newer
 - Google Chrome installed (or set `<PREFIX>_CHROME_PATH` to a Chrome or Chromium binary)
 
-## Usage
-
-Put a `sitesweep.config.mjs` in your project (see [`examples/`](examples/)), then:
+## Quick start
 
 ```sh
-sitesweep                      # measure on the first device in the config
+npm install --save-dev sitesweep
+npx sitesweep init             # four questions -> sitesweep.config.mjs
+npx sitesweep --limit=3        # a first run on three pages
+```
+
+Then open `sitesweep-results/dashboard.html`.
+
+## Usage
+
+```sh
+sitesweep init                 # write a starter config by answering four questions
+sitesweep                      # measure on the first device in the config (mobile by default)
 sitesweep --all                # every device
 sitesweep --tablet --limit=3   # one device, first three pages - a quick check
 sitesweep --dry-run            # print the plan, measure nothing
@@ -32,18 +41,29 @@ sitesweep dashboard            # re-render the dashboard from the data on disk
 sitesweep --config=other.mjs   # use another config file
 ```
 
-By default sitesweep builds your site and serves it locally (`site.serve.preview`), measures that,
-and stops the server afterwards. Set `site.origin` to a URL to measure a site that is already running,
-such as a staging server.
+sitesweep either measures a site that is already running (`site.origin`), or runs a command that
+builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
 
 ## Config
 
-One file describes the site: where the page list comes from (a sitemap or a list of URLs), the one
-interaction to click on every page, the devices, any API rate limit to stay under, and the
-run-to-run noise floors used by the comparison. Every field is commented in
+A config only needs what is particular to your site; everything else has a default. This one is
+complete:
+
+```js
+export default {
+  brand: { site: 'My Shop' },
+  site: { origin: 'http://localhost:8080' }, // or: { serve: { preview: 'npm run build && npm run preview' } }
+  pages: { source: 'sitemap', sitemap: 'http://localhost:8080/sitemap.xml' }, // or: { source: 'urls', urls: ['/', '/about'] }
+  journey: { click: { role: 'button', namePattern: 'menu', flags: 'i' } }, // optional; without it INP is not measured
+}
+```
+
+A sitemap can be a file or a URL, plain, gzipped, or a sitemap index (as WordPress and Shopify
+publish). The other fields - devices, an API rate limit to stay under, the run-to-run noise floors the
+comparison uses, and more - are commented in
 [`examples/bstore.config.mjs`](examples/bstore.config.mjs) (a React storefront with a JSON API);
 [`examples/brealstate.config.mjs`](examples/brealstate.config.mjs) is a Laravel site with no API.
 
 ## Status
 
-Early. Used on two sites so far. Not yet published to npm.
+Early: used on two sites so far.

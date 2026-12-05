@@ -55,7 +55,8 @@ const READY_TIMEOUT_MS = Number(survey.journey.ready.idleTimeoutMs)
 const SETTLE_MS = Number(survey.journey.settleMs)
 const TOP_SETTLE_MS = Number(survey.journey.topSettleMs)
 const SCROLL_STEPS = Number(survey.journey.scrollSteps)
-const CLICK = survey.journey.click as { role: string; namePattern: string; flags: string }
+/** Null when the config names no click: the journey then only scrolls, and INP is not measured. */
+const CLICK = (survey.journey.click ?? null) as { role: string; namePattern: string; flags: string } | null
 const VITALS_GLOBAL = String(survey.collector.globalName)
 const API_PATH_PREFIX = (survey.budgets.apiPathPrefix as string | null) ?? null
 const THROTTLE_TEXT = (survey.budgets.throttleText as string | null) ?? null
@@ -315,7 +316,7 @@ async function clickTarget(page: Page, url: string): Promise<void> {
   const deadline = Date.now() + ACTION_TIMEOUT_MS
   let target: ElementHandle<Element> | null = null
   while (!target && Date.now() < deadline) {
-    const handle = await page.evaluateHandle(findByRole, CLICK)
+    const handle = await page.evaluateHandle(findByRole, CLICK!)
     target = handle.asElement() as ElementHandle<Element> | null
     if (!target) {
       await handle.dispose()
@@ -383,7 +384,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     }
 
     await scrollThrough(page, SCROLL_STEPS)
-    await clickTarget(page, url)
+    if (CLICK) await clickTarget(page, url)
     await sleep(SETTLE_MS)
 
     const vitals = finishVitals(await page.evaluate(readCollector, VITALS_GLOBAL))
@@ -418,7 +419,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
       vitals: finishVitals(await page.evaluate(readCollector, VITALS_GLOBAL)) ?? vitals,
       moved: vitals.clsShifts[0]?.moved ?? null,
       scrolledTo: await page.evaluate(() => Math.round(window.scrollY)),
-      clicked: true,
+      clicked: CLICK !== null,
       thumb,
       notes,
       errors,

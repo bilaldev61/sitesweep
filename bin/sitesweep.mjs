@@ -6,11 +6,13 @@ import process from 'node:process'
 const HELP = `sitesweep - every page, every device, Core Web Vitals and Lighthouse, one dashboard
 
 Usage:
+  sitesweep init [--force]
   sitesweep [run] [--mobile|--tablet|--desktop|--all] [--limit=N] [--dry-run] [--open]
   sitesweep baseline [--force|--status|--backfill-live]
   sitesweep dashboard
 
 Commands:
+  init       answer four questions, get a sitesweep.config.mjs
   run        measure the site (the default)
   baseline   pin the current results as the "before" half of the comparison
   dashboard  re-render dashboard.html from the data on disk
@@ -20,7 +22,7 @@ Options:
   -h, --help        this text
 `
 
-const COMMANDS = new Set(['run', 'baseline', 'dashboard'])
+const COMMANDS = new Set(['init', 'run', 'baseline', 'dashboard'])
 const args = process.argv.slice(2)
 
 if (args.includes('-h') || args.includes('--help')) {
@@ -45,7 +47,8 @@ process.argv = [process.argv[0], process.argv[1], ...rest]
 const code = existsSync(new URL('../src/survey.mjs', import.meta.url)) ? '../src' : '../dist/src'
 
 try {
-  if (command === 'run') await import(`${code}/survey.mjs`)
+  if (command === 'init') await import(`${code}/init.mjs`)
+  else if (command === 'run') await import(`${code}/survey.mjs`)
   else if (command === 'baseline') await import(`${code}/baseline.mjs`)
   else {
     const { rebuildDashboard } = await import(`${code}/dashboard.mjs`)

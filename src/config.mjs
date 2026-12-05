@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
+import defaults from './defaults.mjs'
 
 /**
  * Finds and loads the site's config. Every other module imports the config from here, never by path.
@@ -45,19 +46,35 @@ export const projectRoot = path.dirname(configFile)
 process.env.SITESWEEP_CONFIG = configFile
 
 const loaded = await import(pathToFileURL(configFile).href)
+if (!loaded.default || typeof loaded.default !== 'object') {
+  throw new Error(`sitesweep: ${configFile} has no default export - it should end with \`export default { ... }\`.`)
+}
 
-const REQUIRED = ['brand', 'site', 'pages', 'journey', 'collector', 'budgets', 'devices', 'thresholds', 'noise', 'output']
-const missing = REQUIRED.filter((key) => loaded.default?.[key] === undefined)
-if (missing.length > 0) {
-  throw new Error(`sitesweep: ${configFile} is not a complete config - it has no ${missing.join(', ')}.`)
+const isPlainObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** Objects merge field by field; arrays and plain values replace the default. */
+function merge(base, override) {
+  if (!isPlainObject(base) || !isPlainObject(override)) return override === undefined ? base : override
+  const out = { ...base }
+  for (const [key, value] of Object.entries(override)) out[key] = merge(base[key], value)
+  return out
 }
 
 /**
- * The config. Typed from the BStore example, which carries every field with its reasoning.
+ * The config: the site's file over src/defaults.mjs. Typed from the BStore example, which carries every
+ * field with its reasoning.
  * @type {typeof import('../examples/bstore.config.mjs').default}
  */
-const config = loaded.default
+const config = merge(defaults, loaded.default)
 export default config
+
+if (!config.site.origin && !config.site.serve?.preview) {
+  throw new Error(
+    `sitesweep: ${configFile} does not say how to reach the site. Set one of:\n` +
+      `  site.origin          a URL that is already running, e.g. 'http://localhost:8080'\n` +
+      `  site.serve.preview   a command that builds and serves it, e.g. 'npm run build && npm run preview'`,
+  )
+}
 
 /**
  * The file name to print in errors that tell someone what to edit. A config that switches between
