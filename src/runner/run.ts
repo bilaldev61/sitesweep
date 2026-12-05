@@ -91,8 +91,22 @@ type VitalsRow = {
   traceCaptured: number
   traceWire: number
   notes: string[]
+  /** What the page wrote to the console as an error, and what it threw without catching. */
+  errors: BrowserError[]
   measuredAt: string
 }
+
+type BrowserError = {
+  /** 'exception' = thrown and never caught (the page counts as failed); 'console' = console.error or a failed load. */
+  kind: 'exception' | 'console'
+  text: string
+  /** Script or resource URL, with line when the browser gives one. */
+  source: string | null
+}
+
+/** Enough to name what broke; a page that logs in a loop must not grow its row without bound. */
+const MAX_ERRORS = 20
+const MAX_ERROR_TEXT = 300
 
 type AuditRow = RouteAudit & { device: string; type: PageType; pathname: string }
 
@@ -320,6 +334,13 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
   const notes: string[] = []
   const stem = stemOf(item.pathname)
   const pageErrors: string[] = []
+  const errors: BrowserError[] = []
+  const keepError = (error: BrowserError) => {
+    const text = error.text.replace(/\s+/g, ' ').trim().slice(0, MAX_ERROR_TEXT)
+    if (!text || errors.length >= MAX_ERRORS) return
+    if (errors.some((seen) => seen.kind === error.kind && seen.text === text && seen.source === error.source)) return
+    errors.push({ ...error, text })
+  }
   const api = { calls: 0 }
 
   // A fresh context per page is what Playwright gave every test: no cookie, storage or cache carries over.
@@ -335,7 +356,15 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     await page.evaluateOnNewDocument(installVitalCollector, COLLECTOR)
     page.on('pageerror', (error) => {
       const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
-      if (!BENIGN_PAGE_ERRORS.test(message)) pageErrors.push(message)
+      if (BENIGN_PAGE_ERRORS.test(message)) return
+      pageErrors.push(message)
+      const frame = error instanceof Error ? error.stack?.split('\n').find((line) => /^\s+at /.test(line)) : undefined
+      keepError({ kind: 'exception', text: message, source: frame?.replace(/^\s+at\s+/, '') ?? null })
+    })
+    page.on('console', (message) => {
+      if (message.type() !== 'error') return
+      const { url, lineNumber } = message.location()
+      keepError({ kind: 'console', text: message.text(), source: url ? (lineNumber !== undefined ? `${url}:${lineNumber + 1}` : url) : null })
     })
     page.on('response', (response) => {
       if (API_PATH_PREFIX !== null && new URL(response.url()).pathname.startsWith(API_PATH_PREFIX)) api.calls += 1
@@ -392,6 +421,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
       clicked: true,
       thumb,
       notes,
+      errors,
       trace: null,
       traceBytes: 0,
       traceCaptured: 0,
@@ -413,6 +443,8 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     write(path.join(VITALS_DIR, `${row.device}__${stem}.json`), row)
     console.log(`  [vitals:${row.device}] ${item.pathname.padEnd(34)} ${formatVitals(row.vitals)}`)
     for (const line of attributionLines(row.vitals)) console.log(`      ${line}`)
+    for (const error of errors.slice(0, 3)) console.log(`      ${error.kind === 'exception' ? 'uncaught' : 'console error'}: ${error.text.slice(0, 140)}`)
+    if (errors.length > 3) console.log(`      ... and ${errors.length - 3} more browser error(s), listed in the dashboard`)
     if (row.trace) {
       console.log(`      trace kept ${formatTraceSize(row.traceBytes)} (${formatTraceSize(row.traceWire)} read back) -> ${row.trace} (open in Chrome DevTools > Performance)`)
     } else if (row.traceCaptured) {

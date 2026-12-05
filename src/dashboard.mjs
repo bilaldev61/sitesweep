@@ -182,6 +182,8 @@ function readRows(root, { raw = false } = {}) {
       traceCaptured: local?.traceCaptured ?? 0,
       traceWire: local?.traceWire ?? 0,
       notes: [...(local?.notes ?? []), ...(audit ? [] : ['no Lighthouse report for this page'])],
+      // Browser errors seen during the journey. Absent on rows measured before the field existed.
+      errors: Array.isArray(local?.errors) ? local.errors : [],
       fixes: (audit?.findings ?? [])
         .slice(0, 3)
         .map((f) => ({ id: f.id, title: plainTitle(f.title), text: f.saving, ms: f.ms ?? 0, kb: f.kb ?? 0 })),
@@ -1359,6 +1361,25 @@ function buildIssues() {
       means: e.c.displayValue || '', els: Array.from(e.els) });
   });
 
+  // One issue per distinct message, so an error every page logs is one finding, not forty.
+  const errs = new Map();
+  ROWS.forEach(function (r) {
+    (r.errors || []).forEach(function (e) {
+      const k = e.kind + '|' + e.text;
+      if (!errs.has(k)) errs.set(k, { e: e, rows: [], src: new Set() });
+      const x = errs.get(k);
+      if (x.rows.indexOf(r) < 0) x.rows.push(r);
+      if (e.source && x.src.size < 4) x.src.add(e.source);
+    });
+  });
+  errs.forEach(function (x) {
+    list.push({ group: 'checks', sev: x.e.kind === 'exception' ? 'bad' : 'warn', rows: x.rows,
+      title: (x.e.kind === 'exception' ? 'Uncaught error: ' : 'Console error: ') + (x.e.text.length > 140 ? x.e.text.slice(0, 140) + '...' : x.e.text),
+      tag: 'Browser errors', code: x.e.kind,
+      means: x.e.kind === 'exception' ? 'The page threw this and nothing caught it - something on the page may not work.' : 'Logged with console.error, or a resource that failed to load.',
+      els: Array.from(x.src), elsLabel: 'Where it came from:' });
+  });
+
   const fixes = new Map();
   ROWS.forEach(function (r) {
     (r.fixes || []).forEach(function (f) {
@@ -1477,7 +1498,7 @@ function drawIssues() {
         return '<tr class="click" data-i="' + r._i + '"><td><code>' + esc(r.pathname) + '</code></td><td>' + r.device + '</td>' +
           (key ? '<td class="r">' + val(key, r[key], r) + '</td>' : '<td class="r">' + val('lcp', r.lcp, r) + '</td><td class="r">' + val('cls', r.cls, r) + '</td>') + '</tr>';
       }).join('') + '</tbody></table></div>';
-    const els = issue.els && issue.els.length ? '<div class="ex els"><span class="muted">Example elements:</span>' + issue.els.map(function (e) { return '<code>' + esc(e) + '</code>'; }).join('') + '</div>' : '';
+    const els = issue.els && issue.els.length ? '<div class="ex els"><span class="muted">' + esc(issue.elsLabel || 'Example elements:') + '</span>' + issue.els.map(function (e) { return '<code>' + esc(e) + '</code>'; }).join('') + '</div>' : '';
     html += '<details class="issue ' + issue.sev + '" data-idx="' + idx + '"' + (openIssue === idx ? ' open' : '') + '><summary>' + sevIcon(issue.sev) +
       '<span class="t">' + issueTitle(issue) + (issue.tag ? ' <span class="chip">' + issue.tag + '</span>' : '') + '</span>' +
       '<span class="count"><b>' + pages + '</b> <span class="muted">of ' + PAGE_TOTAL + ' pages</span></span>' +
@@ -1590,6 +1611,11 @@ function openDrawer(i, list) {
     (r.report ? '<a href="' + encodeURI(r.report) + '" target="_blank">Lighthouse report</a>' : '<span class="muted small">no Lighthouse report</span>') +
     (r.trace ? '<a href="' + encodeURI(r.trace) + '" download title="Chrome DevTools > Performance > Load performance profile">Chrome trace (' + (r.traceBytes / 1048576).toFixed(1) + ' MB)</a>' : '') + '</div>';
   if (r.notes && r.notes.length) h += '<p class="note-box small">' + esc(r.notes.join(' · ')) + '</p>';
+  if (r.errors && r.errors.length) {
+    h += '<h3>Browser errors (' + r.errors.length + ')</h3><ul class="small">' + r.errors.map(function (e) {
+      return '<li><b>' + (e.kind === 'exception' ? 'Uncaught' : 'Console') + ':</b> <code>' + esc(e.text) + '</code>' + (e.source ? '<br><span class="muted">' + esc(e.source) + '</span>' : '') + '</li>';
+    }).join('') + '</ul>';
+  }
   h += '<h3>Core Web Vitals</h3><div class="tiles">' + ['lcp', 'clsLab', 'cls', 'inp', 'ttfb'].map(function (k) { return tile(k, r); }).join('') + '</div>';
   h += '<h3>Other lab metrics and scores</h3><div class="tiles">' + ['fcp', 'tbt', 'si', 'perf', 'a11y', 'bp', 'seo'].map(function (k) { return tile(k, r); }).join('') + '</div>';
 
