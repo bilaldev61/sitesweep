@@ -203,7 +203,7 @@ writeFileSync(
 const built = buildDashboard({
   root: ROOT,
   devices,
-  meta: { startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, baseURL: ORIGIN },
+  meta: { startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, baseURL: ORIGIN, limit: limit || null },
   baselineDir: existsSync(path.join(BASELINE, 'BASELINE.json')) ? BASELINE : null,
 })
 const minutes = (durationMs / 60000).toFixed(1)

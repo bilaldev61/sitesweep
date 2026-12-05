@@ -422,6 +422,15 @@ function deltaOf(key, now, before) {
   }
 }
 
+/** One sentence on what a partial run left out of the comparison. */
+function scopeText(scope) {
+  const parts = [
+    scope.limit ? `only the ${scope.limit} pages this --limit run measured` : null,
+    scope.skippedDevices.length ? `${scope.skippedDevices.join(' and ')} left out (not measured this run)` : null,
+  ].filter(Boolean)
+  return `${parts.join('; ')} - ${scope.baselineRowsLeftOut} baseline rows not compared, and not counted as gone`
+}
+
 /** The metrics worth comparing, in the order the comparison table shows them. */
 const COMPARE_KEYS = ['lcp', 'clsLab', 'cls', 'inp', 'ttfb', 'perf', 'a11y', 'bp', 'seo']
 
@@ -432,8 +441,20 @@ const COMPARE_KEYS = ['lcp', 'clsLab', 'cls', 'inp', 'ttfb', 'perf', 'a11y', 'bp
  * Pages that only one side has are listed rather than dropped. That is not trivia - the sitemap step
  * was added precisely so a new route shows up here, so "3 pages appear in this run only" is the
  * report saying the census found them.
+ *
+ * But only within what this run set out to measure. A baseline row for a device this run skipped, or
+ * - on a `--limit` run - for a page past the limit, was never looked for, so it is left out of every
+ * count instead of being reported as gone, and the checks are compared over the same narrowed set.
+ * `scope` says how many rows that left out, so the narrowing is visible rather than silent.
  */
-function compareRuns(baselineRows, rows, meta) {
+function compareRuns(allBaselineRows, rows, meta) {
+  const measuredDevices = new Set(meta?.devices?.length ? meta.devices : rows.map((row) => row.device))
+  const measuredPaths = new Set(rows.map((row) => row.pathname))
+  const limited = Boolean(meta?.limit)
+  const baselineRows = allBaselineRows.filter(
+    (row) => measuredDevices.has(row.device) && (!limited || measuredPaths.has(row.pathname)),
+  )
+  const skippedDevices = [...new Set(allBaselineRows.map((row) => row.device))].filter((device) => !measuredDevices.has(device))
   const byKey = new Map(baselineRows.map((row) => [`${row.device}|${row.pathname}`, row]))
   const currentKeys = new Set(rows.map((row) => `${row.device}|${row.pathname}`))
   const matched = []
@@ -514,6 +535,11 @@ function compareRuns(baselineRows, rows, meta) {
     sourceRun: meta?.source ?? null,
     rowsMatched: matched.length,
     rowsTotal: rows.length,
+    scope: {
+      limit: limited ? meta.limit : null,
+      skippedDevices,
+      baselineRowsLeftOut: allBaselineRows.length - baselineRows.length,
+    },
     // Only counted when both sides recorded checks, or a comparison of two runs that predate the field
     // would print "nothing failed" for the whole site.
     checksComparable: !aged && !baselineAged,
@@ -560,6 +586,7 @@ function summaryLines(payload) {
     return lines
   }
   lines.push(`  change vs the baseline captured ${c.capturedAt} (${c.rowsMatched} of ${c.rowsTotal} rows matched):`)
+  if (c.scope?.baselineRowsLeftOut) lines.push(`    scope: ${scopeText(c.scope)}`)
   for (const m of c.metrics) {
     if (!m.improved && !m.regressed) {
       lines.push(`    ${m.label.padEnd(13)} identical on all ${m.rows} comparable rows`)
@@ -618,7 +645,7 @@ function buildDashboard({ root, devices, meta = {}, baselineDir = null }) {
     const before = readRows(baselineRoot)
     const metaFile = path.join(baselineRoot, 'BASELINE.json')
     baselineMeta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, 'utf8')) : {}
-    comparison = compareRuns(before, all, { capturedAt: baselineMeta.capturedAt ?? null, source: baselineMeta.source ?? null })
+    comparison = compareRuns(before, all, { capturedAt: baselineMeta.capturedAt ?? null, source: baselineMeta.source ?? null, devices, limit: meta.limit ?? null })
   }
 
   const rows = all.map((row) => ({ ...row, journey: undefined, lighthouse: undefined }))
@@ -866,7 +893,8 @@ function render(payload) {
     .join('')
   const compareBody = c
     ? (() => {
-        const head = `<p class="lede">Against the baseline captured <b>${esc(c.capturedAt ?? 'unknown')}</b> · ${c.rowsMatched} of ${c.rowsTotal} rows matched by page and device · source run ${esc(c.sourceRun?.startedAt ?? 'unknown')}.</p>`
+        const head = `<p class="lede">Against the baseline captured <b>${esc(c.capturedAt ?? 'unknown')}</b> · ${c.rowsMatched} of ${c.rowsTotal} rows matched by page and device · source run ${esc(c.sourceRun?.startedAt ?? 'unknown')}.</p>` +
+          (c.scope?.baselineRowsLeftOut ? `<p class="note-box small">Partial run: ${esc(scopeText(c.scope))}.</p>` : '')
         const noise = `<details class="fold"><summary>How big must a change be to count? (measured noise)</summary>
           <p>Measured ${NOISE_PROVENANCE}, so a change inside these numbers is not progress:</p>
           <ul class="noise">${noiseLine}</ul>
@@ -1745,7 +1773,7 @@ export function rebuildDashboard() {
   const built = buildDashboard({
     root,
     devices: run.devices ?? survey.devices.map((device) => String(device.name)),
-    meta: { startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, baseURL: String(survey.site.origin || survey.site.previewOrigin) },
+    meta: { startedAt: run.startedAt, finishedAt: run.finishedAt, durationMs: run.durationMs, baseURL: String(survey.site.origin || survey.site.previewOrigin), limit: run.limit ?? null },
     // The same baseline `survey.mjs` passes, or re-rendering by hand would quietly drop the
     // comparison section from a dashboard that had it a moment ago.
     baselineDir: existsSync(path.join(baseline, 'BASELINE.json')) ? baseline : null,
