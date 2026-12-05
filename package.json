@@ -1,7 +1,7 @@
 {
   "name": "sitesweep",
-  "version": "0.1.0",
-  "description": "Check every page of your site at once - speed (Core Web Vitals), accessibility, SEO and browser errors - in one offline dashboard with before/after comparison.",
+  "version": "0.1.1",
+  "description": "Check Core Web Vitals (CWV), accessibility, SEO and browser errors on every page of your site at once - one offline dashboard with before/after comparison.",
   "type": "module",
   "bin": {
     "sitesweep": "bin/sitesweep.mjs"
@@ -50,6 +50,11 @@
     "lcp",
     "sitemap",
     "dashboard",
-    "puppeteer"
+    "puppeteer",
+    "cwv",
+    "core web vitals",
+    "accessibility",
+    "seo",
+    "site audit"
   ]
 }

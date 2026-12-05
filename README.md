@@ -1,6 +1,6 @@
 # sitesweep
 
-**Check every page of your site at once - speed, accessibility, SEO and errors - instead of one URL at a time.**
+**Check Core Web Vitals (CWV), accessibility, SEO and errors on every page of your site at once - instead of one URL at a time.**
 
 PageSpeed Insights and Lighthouse test one page per run. A site with 50 pages, checked on phone,
 tablet and desktop, is 150 runs by hand - so most people test the homepage and hope the rest is fine.
@@ -18,8 +18,8 @@ problems repeat across many pages - so one fix can solve dozens of pages at once
 
 ## What it checks on every page
 
-- **Speed - Core Web Vitals** (LCP, INP, CLS, FCP, TTFB), measured while it scrolls the page and clicks
-  a button you choose, as a visitor would - including *what* moved the layout and *what* slowed the click
+- **Core Web Vitals (CWV)**: LCP, INP and CLS, plus FCP and TTFB, measured while it scrolls the page and
+  clicks a button you choose, as a visitor would - including *what* moved the layout and *what* slowed the click
 - **Lighthouse** scores and failed checks for performance, accessibility, SEO and best practices,
   under a simulated slow phone on a 4G connection
 - **Browser errors** - console errors, images and scripts that failed to load, uncaught exceptions
