@@ -9,14 +9,18 @@
   },
   "files": [
     "bin",
-    "src",
-    "examples"
+    "dist",
+    "examples",
+    "README.md",
+    "LICENSE"
   ],
   "engines": {
     "node": ">=22.18.0"
   },
   "scripts": {
-    "types": "tsc -p tsconfig.json"
+    "types": "tsc -p tsconfig.json",
+    "build": "node scripts/build.mjs",
+    "prepack": "node scripts/build.mjs"
   },
   "dependencies": {
     "chrome-launcher": "^1.2.3",

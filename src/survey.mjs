@@ -178,8 +178,9 @@ const started = Date.now()
 
 const run = spawnSync(
   process.execPath,
-  // Node runs the TypeScript directly (type stripping, Node 22.18+).
-  [path.join(import.meta.dirname, 'runner', 'run.ts')],
+  // The built package has run.js beside this file; the repo itself runs run.ts through Node's type
+  // stripping (22.18+), so development needs no build step.
+  [['run.js', 'run.ts'].map((name) => path.join(import.meta.dirname, 'runner', name)).find((file) => existsSync(file))],
   {
     cwd: PROJECT,
     stdio: 'inherit',

@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { existsSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 
@@ -40,11 +41,14 @@ if (args[0] && !args[0].startsWith('-') && !COMMANDS.has(args[0])) {
 const rest = args.filter((arg, index) => !(index === 0 && COMMANDS.has(arg)) && arg !== configArg)
 process.argv = [process.argv[0], process.argv[1], ...rest]
 
+// The repo runs its sources (Node strips the types); the published package ships only the compiled dist/.
+const code = existsSync(new URL('../src/survey.mjs', import.meta.url)) ? '../src' : '../dist/src'
+
 try {
-  if (command === 'run') await import('../src/survey.mjs')
-  else if (command === 'baseline') await import('../src/baseline.mjs')
+  if (command === 'run') await import(`${code}/survey.mjs`)
+  else if (command === 'baseline') await import(`${code}/baseline.mjs`)
   else {
-    const { rebuildDashboard } = await import('../src/dashboard.mjs')
+    const { rebuildDashboard } = await import(`${code}/dashboard.mjs`)
     process.exitCode = rebuildDashboard()
   }
 } catch (error) {

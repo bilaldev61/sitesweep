@@ -443,7 +443,11 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     write(path.join(VITALS_DIR, `${row.device}__${stem}.json`), row)
     console.log(`  [vitals:${row.device}] ${item.pathname.padEnd(34)} ${formatVitals(row.vitals)}`)
     for (const line of attributionLines(row.vitals)) console.log(`      ${line}`)
-    for (const error of errors.slice(0, 3)) console.log(`      ${error.kind === 'exception' ? 'uncaught' : 'console error'}: ${error.text.slice(0, 140)}`)
+    for (const error of errors.slice(0, 3)) {
+      // "Failed to load resource" says nothing on its own; the URL is the whole finding.
+      const where = error.source && /^Failed to load resource/.test(error.text) ? ` -> ${error.source}` : ''
+      console.log(`      ${error.kind === 'exception' ? 'uncaught' : 'console error'}: ${error.text.slice(0, 140)}${where}`)
+    }
     if (errors.length > 3) console.log(`      ... and ${errors.length - 3} more browser error(s), listed in the dashboard`)
     if (row.trace) {
       console.log(`      trace kept ${formatTraceSize(row.traceBytes)} (${formatTraceSize(row.traceWire)} read back) -> ${row.trace} (open in Chrome DevTools > Performance)`)

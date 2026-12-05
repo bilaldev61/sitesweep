@@ -1,0 +1,13 @@
+{
+  // Emits the JavaScript that is published: Node will not strip types from files under node_modules,
+  // so the package cannot ship the .ts sources the repo runs from.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rewriteRelativeImportExtensions": true,
+    "removeComments": false,
+    "sourceMap": false
+  },
+  "include": ["src/**/*.ts", "src/**/*.mjs"]
+}
