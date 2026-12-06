@@ -30,6 +30,9 @@ problems repeat across many pages - so one fix can solve dozens of pages at once
 Runs on your own machine with the Chrome you already have. No browser download, no account, and
 nothing is uploaded anywhere.
 
+These are lab measurements: they find problems before launch. Once the site is live, keep a
+real-user tool (CrUX, RUM) too - sitesweep does not replace it.
+
 ## Requirements
 
 - Node.js 22.18 or newer
@@ -87,4 +90,4 @@ comparison uses, and more - are commented in
 
 ## Status
 
-Early: used on two sites so far.
+Early: used on three sites so far.
