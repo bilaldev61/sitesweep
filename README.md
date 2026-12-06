@@ -1,11 +1,10 @@
 # sitesweep
 
-**Check Core Web Vitals (CWV), accessibility, SEO and errors on every page of your site at once - instead of one URL at a time.**
+**Check Core Web Vitals (CWV), accessibility, SEO and errors on every page of your site - built for localhost, dev and staging, and works on live sites too.**
 
-PageSpeed Insights and Lighthouse test one page per run. A site with 50 pages, checked on phone,
-tablet and desktop, is 150 runs by hand - so most people test the homepage and hope the rest is fine.
-
-sitesweep reads your sitemap (or a list of pages) and tests all of them in one command:
+PageSpeed Insights and Lighthouse check one URL at a time, and real-user data (CrUX, RUM) only
+exists once a site is live and has visitors. sitesweep tests every page in your sitemap - or a
+list of pages you give it - in one command, so problems are caught before you deploy:
 
 ```sh
 npx sitesweep --all
