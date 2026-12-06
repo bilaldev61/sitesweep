@@ -1,6 +1,6 @@
 # sitesweep
 
-**Check Core Web Vitals (CWV), accessibility, SEO and errors on every page of your site - built for localhost, dev and staging, and works on live sites too.**
+**Check Core Web Vitals (CWV), accessibility, SEO and errors on every page of your site, in one dashboard - on localhost, dev/staging or live.**
 
 PageSpeed Insights and Lighthouse check one URL at a time, and real-user data (CrUX, RUM) only
 exists once a site is live and has visitors. sitesweep tests every page in your sitemap - or a
@@ -10,7 +10,7 @@ list of pages you give it - in one command, so problems are caught before you de
 npx sitesweep --all
 ```
 
-You get one dashboard that shows which pages have problems, what is wrong on each one, and which
+The dashboard shows which pages have problems, what is wrong on each one, and which
 problems repeat across many pages - so one fix can solve dozens of pages at once.
 
 ![The Issues view: each problem listed once, with how many pages it affects](https://raw.githubusercontent.com/bilaldev61/sitesweep/main/docs/dashboard-issues.png)
