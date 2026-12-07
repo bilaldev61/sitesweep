@@ -185,6 +185,28 @@ export function surveyLimit(): number {
 }
 
 /**
+ * How many pages `sitesweep noise` measures: a sample spread across page types, the same pages
+ * on every repeat. 0 means every page.
+ */
+export function surveySample(): number {
+  const raw = envValue('SURVEY_SAMPLE')
+  if (!raw) return 0
+  const parsed = Number(raw)
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    throw new Error(`${envKey('SURVEY_SAMPLE')} must be a positive integer (got "${raw}").`)
+  }
+  return parsed
+}
+
+/**
+ * Where this run writes its rows. Unset, it is `output.results`; `sitesweep noise` points each
+ * repeat at its own folder so the runs do not overwrite each other.
+ */
+export function surveyOut(): string {
+  return envValue('SURVEY_OUT')
+}
+
+/**
  * How the survey should handle the Chrome performance trace of each journey.
  *
  * `breach` is the default: record every journey, keep the file only where it was bad (INP over 200ms or

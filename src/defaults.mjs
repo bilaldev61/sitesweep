@@ -110,7 +110,8 @@ export default {
   /**
    * How far a number moves between two runs of unchanged code ([typical, large]). A change inside it
    * is reported as noise, not as a fix or a regression. These were measured on one site and machine:
-   * run sitesweep three times without changing anything and replace them with your own spread.
+   * run `sitesweep noise` to measure your own. Its file (output.noise) replaces these numbers; these
+   * stay as the fallback for any metric it could not measure.
    */
   noise: {
     lcp: [259, 631],
@@ -131,6 +132,8 @@ export default {
   output: {
     results: 'sitesweep-results',
     baseline: 'sitesweep-baseline',
+    /** Written by `sitesweep noise`: this site's own noise floors, used instead of `noise` above. */
+    noise: 'sitesweep-noise.json',
     schema: 'sitesweep/2',
     baselineSchema: 'sitesweep-baseline/1',
   },

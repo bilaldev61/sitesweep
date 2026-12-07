@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import path from 'node:path'
 import survey, { configSource, projectRoot } from '../../config.mjs'
-import { surveyLimit } from './settings.ts'
+import { surveyLimit, surveySample } from './settings.ts'
 
 /**
  * The page list the full-site survey walks.
@@ -209,6 +209,24 @@ let cached: SurveyPage[] | null = null
  *
  * Memoised, so every caller in a run sees the one list - a sitemap fetched twice could differ.
  */
+/**
+ * `count` pages taken in turn from each page type (home, listing, product, info...), so a sample of
+ * ten is not ten product pages. Deterministic: every repeat of a noise run gets the same pages.
+ */
+export function spreadSample(pages: SurveyPage[], count: number): SurveyPage[] {
+  const groups = new Map<PageType, SurveyPage[]>()
+  for (const page of pages) groups.set(page.type, [...(groups.get(page.type) ?? []), page])
+  const queues = [...groups.values()]
+  const picked: SurveyPage[] = []
+  while (picked.length < count && queues.some((queue) => queue.length > 0)) {
+    for (const queue of queues) {
+      const next = queue.shift()
+      if (next && picked.length < count) picked.push(next)
+    }
+  }
+  return picked
+}
+
 export async function surveyPages(): Promise<SurveyPage[]> {
   if (cached) return cached
 
@@ -254,7 +272,8 @@ export async function surveyPages(): Promise<SurveyPage[]> {
   }
 
   const limit = surveyLimit()
-  const taken = limit > 0 ? pages.slice(0, limit) : pages
+  const sample = surveySample()
+  const taken = sample > 0 ? spreadSample(pages, sample) : limit > 0 ? pages.slice(0, limit) : pages
 
   const notes = [
     `${taken.length} pages from ${read ? `${isUrl(SITEMAP_SOURCE) ? SITEMAP_SOURCE : path.relative(process.cwd(), SITEMAP_SOURCE)}${read.sitemaps > 1 ? ` (${read.sitemaps} sitemap files, from an index)` : ''}` : `${configSource} (pages.urls)`}`,
@@ -265,7 +284,8 @@ export async function surveyPages(): Promise<SurveyPage[]> {
       ? [`${extrasAdded} of ${extras.length} pages.extraUrls ${extras.length === 1 ? 'was' : 'were'} not in the source list`]
       : []),
   ]
-  if (limit > 0) notes.push(`limited to --limit=${limit}`)
+  if (sample > 0) notes.push(`a sample of ${taken.length} spread across ${new Set(taken.map((p) => p.type)).size} page types`)
+  else if (limit > 0) notes.push(`limited to --limit=${limit}`)
   console.log(`[survey] ${notes.join(', ')}`)
   if (read?.skipped.length) console.log(`[survey] ${read.skipped.length} sitemap(s) could not be read and were skipped:\n  ${read.skipped.join('\n  ')}`)
 

@@ -34,7 +34,30 @@ const CATEGORY_BANDS = survey.categoryBands
  * but unmeasured: a delta there is labelled rather than coloured. `provenance` says what the numbers
  * came from and is printed wherever the dashboard claims they are measured.
  */
-const { provenance: NOISE_PROVENANCE, ...NOISE } = survey.noise
+const { provenance: CONFIG_PROVENANCE, ...CONFIG_NOISE } = survey.noise
+
+/**
+ * What `sitesweep noise` measured on this site, if it has been run. Its floors replace the config's
+ * metric by metric; a metric it could not measure (no click, so no INP) keeps the config's value.
+ */
+const MEASURED_NOISE = (() => {
+  const file = fromRoot(String(survey.output.noise ?? 'sitesweep-noise.json'))
+  if (!existsSync(file)) return null
+  try {
+    return JSON.parse(readFileSync(file, 'utf8'))
+  } catch {
+    console.log(`sitesweep: ${file} could not be read - using the noise floors in the config`)
+    return null
+  }
+})()
+const MEASURED_FLOORS = Object.fromEntries(Object.entries(MEASURED_NOISE?.noise ?? {}).filter(([, floor]) => Array.isArray(floor)))
+const NOISE = { ...CONFIG_NOISE, ...MEASURED_FLOORS }
+const NOISE_PROVENANCE = MEASURED_NOISE
+  ? `on this site by \`sitesweep noise\` on ${String(MEASURED_NOISE.measuredAt).slice(0, 10)} (${MEASURED_NOISE.runs} runs of ${MEASURED_NOISE.pages?.length} pages on ${MEASURED_NOISE.devices?.join(', ')})` +
+    (Object.keys(CONFIG_NOISE).some((key) => !(key in MEASURED_FLOORS) && Array.isArray(CONFIG_NOISE[key]))
+      ? `; ${Object.keys(CONFIG_NOISE).filter((key) => !(key in MEASURED_FLOORS) && Array.isArray(CONFIG_NOISE[key])).join(', ')} from the config (${CONFIG_PROVENANCE})`
+      : '')
+  : CONFIG_PROVENANCE
 
 /** The Event Timing floor the collector is configured with - the smallest reportable interaction. */
 const EVENT_FLOOR_MS = Number(survey.collector.eventFloorMs)
@@ -898,7 +921,12 @@ function render(payload) {
         const noise = `<details class="fold"><summary>How big must a change be to count? (measured noise)</summary>
           <p>Measured ${NOISE_PROVENANCE}, so a change inside these numbers is not progress:</p>
           <ul class="noise">${noiseLine}</ul>
-          <p>Journey INP, journey CLS and journey TTFB have no measured floor - only one run's per-row files survive a re-run - so a change there is labelled <span class="lv unknown">noise unmeasured</span> instead of coloured. A row missing a number on either side is left out of that metric's count, so the Rows column shows how much of the run was actually comparable.</p>
+          <p>${(() => {
+            const missing = Object.keys(NOISE).filter((key) => !Array.isArray(NOISE[key])).map((key) => METRIC_LABELS[key] ?? key)
+            return missing.length
+              ? `${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no measured floor, so a change there is labelled <span class="lv unknown">noise unmeasured</span> instead of coloured - run <code>sitesweep noise</code> to measure ${missing.length === 1 ? 'it' : 'them'}. `
+              : ''
+          })()}A row missing a number on either side is left out of that metric's count, so the Rows column shows how much of the run was actually comparable.</p>
         </details>`
         const table = `<div class="tablewrap"><table class="cmp"><thead><tr><th>Metric</th><th class="r">Rows</th><th class="r">Improved</th><th class="r">Regressed</th><th class="r">Within noise</th><th class="r">Beyond p95</th><th class="r">Band flips</th><th>Largest move</th></tr></thead><tbody>${c.metrics
           .map(

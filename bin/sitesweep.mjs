@@ -10,19 +10,22 @@ Usage:
   sitesweep [run] [--mobile|--tablet|--desktop|--all] [--limit=N] [--dry-run] [--open]
   sitesweep baseline [--force|--status|--backfill-live]
   sitesweep dashboard
+  sitesweep noise [--pages=N|--all-pages] [--runs=N] [--mobile|--tablet|--desktop|--all]
 
 Commands:
   init       answer four questions, get a sitesweep.config.mjs
   run        measure the site (the default)
   baseline   pin the current results as the "before" half of the comparison
   dashboard  re-render dashboard.html from the data on disk
+  noise      measure how much this site's numbers wobble between runs (default 10 pages x 3 runs),
+             so the before/after comparison can tell a real change from noise
 
 Options:
   --config=<file>   the config to use (default: sitesweep.config.mjs, then survey.config.mjs, in this folder)
   -h, --help        this text
 `
 
-const COMMANDS = new Set(['init', 'run', 'baseline', 'dashboard'])
+const COMMANDS = new Set(['init', 'run', 'baseline', 'dashboard', 'noise'])
 const args = process.argv.slice(2)
 
 if (args.includes('-h') || args.includes('--help')) {
@@ -50,6 +53,7 @@ try {
   if (command === 'init') await import(`${code}/init.mjs`)
   else if (command === 'run') await import(`${code}/survey.mjs`)
   else if (command === 'baseline') await import(`${code}/baseline.mjs`)
+  else if (command === 'noise') await import(`${code}/noise.mjs`)
   else {
     const { rebuildDashboard } = await import(`${code}/dashboard.mjs`)
     process.exitCode = rebuildDashboard()

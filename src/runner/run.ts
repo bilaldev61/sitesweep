@@ -8,7 +8,7 @@ import type { DeviceProfile } from './devices.ts'
 import globalSetup from './global-setup.ts'
 import { auditRoutes, type AuditTarget, type RouteAudit } from './helpers/audit.ts'
 import { findChrome } from './helpers/chrome.ts'
-import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
+import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyOut, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { surveyPages, type PageType, type SurveyPage } from './helpers/sitemap.ts'
 import { RATE_LIMIT_WINDOW_MS, apiBudget, recordApiCalls, waitForApiHeadroom } from './helpers/throttle.ts'
 import { formatTraceSize, startChromeTrace, type CdpSessionLike } from './helpers/trace.ts'
@@ -37,7 +37,7 @@ import { COLLECTOR, attributionLines, finishVitals, formatVitals, installVitalCo
  */
 
 const PROJECT = projectRoot
-const SURVEY_DIR = path.resolve(PROJECT, String(survey.output.results))
+const SURVEY_DIR = path.resolve(PROJECT, surveyOut() || String(survey.output.results))
 const VITALS_DIR = path.join(SURVEY_DIR, 'data', 'vitals')
 const AUDIT_DIR = path.join(SURVEY_DIR, 'data', 'audit')
 const SHOT_DIR = path.join(SURVEY_DIR, 'shots')

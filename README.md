@@ -58,8 +58,26 @@ sitesweep --tablet --limit=3   # one device, first three pages - a quick check
 sitesweep --dry-run            # print the plan, measure nothing
 sitesweep baseline             # pin the current results as the "before" run
 sitesweep dashboard            # re-render the dashboard from the data on disk
+sitesweep noise                # measure this site's run-to-run noise (see below)
 sitesweep --config=other.mjs   # use another config file
 ```
+
+### Noise: is a change real?
+
+Run the same code twice and the numbers still move a little - LCP 1.8 s, then 2.0 s. The
+before/after comparison needs to know how much movement is normal, or every wobble looks like a
+regression. sitesweep ships default noise floors measured on another site; `sitesweep noise`
+measures your own:
+
+```sh
+sitesweep noise                # 10 pages (spread across page types) x 3 runs
+sitesweep noise --pages=5      # fewer pages, faster
+sitesweep noise --runs=5       # more runs, steadier numbers
+sitesweep noise --all-pages    # every page (slow)
+```
+
+It writes `sitesweep-noise.json`, and every comparison after that uses it. A metric it could not
+measure (INP needs a click) keeps the default. Run it on unchanged code, on the machine you measure on.
 
 sitesweep either measures a site that is already running (`site.origin`), or runs a command that
 builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
