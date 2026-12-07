@@ -123,10 +123,12 @@ export default {
     a11y: [0, 0],
     bp: [0, 0],
     seo: [0, 0],
-    inp: null,
-    cls: null,
-    ttfb: null,
-    provenance: 'sitesweep defaults - measured on another site; re-measure for yours',
+    // The journey three, added from `sitesweep noise` on the same site (10 pages x 3 runs, desktop,
+    // served on localhost - so the TTFB floor knows nothing of a network; a remote site needs its own).
+    inp: [16, 104],
+    cls: [0.002, 0.02],
+    ttfb: [2, 16],
+    provenance: 'sitesweep defaults - measured on another site; re-measure for yours with `sitesweep noise`',
   },
 
   output: {
