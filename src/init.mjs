@@ -135,6 +135,10 @@ if (existsSync('.gitignore')) {
     appendFileSync('.gitignore', `${current.endsWith('\n') ? '' : '\n'}\n# sitesweep output\n${missing.join('\n')}\n`)
     console.log(`\nAdded ${missing.join(' and ')} to .gitignore.`)
   }
+} else {
+  // No .gitignore yet: a first `git add .` would otherwise commit megabytes of screenshots and reports.
+  writeFileSync('.gitignore', `# sitesweep output\n${ignoreLines.join('\n')}\n`, 'utf8')
+  console.log(`\nCreated .gitignore with ${ignoreLines.join(' and ')}.`)
 }
 
 console.log(`\nWrote ${FILE}. Next:`)

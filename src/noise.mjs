@@ -136,17 +136,23 @@ const result = {
     'Per device and metric: |a - b| between every pair of runs on the same page; [p75, p95] of those differences (nearest rank). null where fewer than 5 differences could be taken. ' +
     'With 3+ runs, a value far from the other runs of the same page (which agree closely) is set aside as an outlier and listed in `outliers`, unless a metric has them on more than a fifth of its pages.',
   pageList: pages,
-  byDevice: { ...previous, ...byDevice },
+  // A device that produced no floor at all is not saved: it would replace an earlier, usable one.
+  byDevice: { ...previous, ...Object.fromEntries(Object.entries(byDevice).filter(([, found]) => Object.values(found.noise).some(Array.isArray))) },
 }
-writeFileSync(FILE, `${JSON.stringify(result, null, 2)}\n`, 'utf8')
+const unusable = Object.keys(byDevice).filter((device) => !Object.values(byDevice[device].noise).some(Array.isArray))
+const wrote = unusable.length < Object.keys(byDevice).length
+if (wrote) writeFileSync(FILE, `${JSON.stringify(result, null, 2)}\n`, 'utf8')
 
 const unit = (key) => (SCORE_KEYS.has(key) ? ' pts' : CLS_KEYS.has(key) ? '' : ' ms')
-const show = (key, floor) => (Array.isArray(floor) ? `${floor[0]}${unit(key)} / ${floor[1]}${unit(key)}` : 'not measured')
+// "No data" when the metric never had a value (INP without a click); "too few" when it did, but fewer
+// than 5 run-to-run differences could be taken - more pages or runs fix that.
+const show = (key, floor, pairs) =>
+  Array.isArray(floor) ? `${floor[0]}${unit(key)} / ${floor[1]}${unit(key)}` : pairs > 0 ? `too few results (${pairs})` : 'no data'
 console.log(`\nsitesweep noise: ${measured.length} runs of ${pages.length} pages`)
 for (const [device, found] of Object.entries(byDevice)) {
   console.log(`\n  ${device}`)
   console.log(`    ${'metric'.padEnd(8)} ${'this site (p75 / p95)'.padEnd(26)} pairs`)
-  for (const key of KEYS) console.log(`    ${key.padEnd(8)} ${show(key, found.noise[key]).padEnd(26)} ${found.pairs[key]}`)
+  for (const key of KEYS) console.log(`    ${key.padEnd(8)} ${show(key, found.noise[key], found.pairs[key]).padEnd(26)} ${found.pairs[key]}`)
   if (found.outliers.length) {
     console.log(`    ${found.outliers.length} unusual result(s) left out - the other runs of the same page agreed, this one did not:`)
     for (const o of found.outliers.slice(0, 10)) {
@@ -155,12 +161,19 @@ for (const [device, found] of Object.entries(byDevice)) {
     if (found.outliers.length > 10) console.log(`      ... and ${found.outliers.length - 10} more, listed in ${path.basename(FILE)}`)
   }
   for (const u of found.unstable) console.log(`    ${u.key}: unusual results on ${u.pages} of ${u.of} pages - too many to be bad luck, so all were kept`)
-  const missing = KEYS.filter((key) => !found.noise[key])
-  if (missing.length) console.log(`    not measured here, so the default stays in use: ${missing.join(', ')}`)
+  const tooFew = KEYS.filter((key) => !found.noise[key] && found.pairs[key] > 0)
+  const noData = KEYS.filter((key) => !found.noise[key] && !found.pairs[key])
+  if (tooFew.length) console.log(`    too few results to set a floor (try more --pages or --runs), so the default stays in use: ${tooFew.join(', ')}`)
+  if (noData.length) console.log(`    no data on this device, so the default stays in use: ${noData.join(', ')}`)
 }
 if (!survey.journey.click) console.log('\n  inp needs a click to measure: set journey.click in the config')
 const kept = Object.keys(previous).filter((device) => !(device in byDevice))
 if (kept.length) console.log(`\n  kept from an earlier noise run: ${kept.join(', ')}`)
 const unmeasured = DEVICES.filter((device) => !(device in result.byDevice))
 if (unmeasured.length) console.log(`  no floors of its own yet (uses the defaults): ${unmeasured.join(', ')} - add them with \`sitesweep noise --${unmeasured[0]}\``)
+if (unusable.length && wrote) console.log(`  not saved - too few results for any floor: ${unusable.join(', ')}`)
+if (!wrote) {
+  console.error(`\nsitesweep noise: too few results for any floor on ${unusable.join(', ')} - nothing was written. Use more pages (--pages=3 or more) or runs (--runs=5).`)
+  process.exit(1)
+}
 console.log(`\nwritten: ${path.relative(projectRoot, FILE) || FILE} - every comparison from now on uses it (re-render now with \`sitesweep dashboard\`)`)

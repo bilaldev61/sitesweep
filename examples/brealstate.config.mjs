@@ -1,5 +1,5 @@
 /**
- * A second site: BRealState (D:\2024\BRealState), measured by the tool that lives in this repo.
+ * A second site: BRealState (a separate Laravel project, beside this one), measured by the tool that lives in this repo.
  *
  * This file exists to answer one question - is `survey.config.mjs` a real seam or a decorative one -
  * so it is written from BRealState's own source, and every value below says where it came from. Nothing
@@ -57,14 +57,14 @@ const brealstate = {
      * site's page list, which is a fetch, not a generator.
      */
     serve: {
-      preview: 'cd D:\\2024\\BRealState; php artisan serve --host=localhost --port=8000',
-      dev: 'cd D:\\2024\\BRealState; php artisan serve --host=localhost --port=8000',
+      preview: 'cd ../brealstate; php artisan serve --host=localhost --port=8000',
+      dev: 'cd ../brealstate; php artisan serve --host=localhost --port=8000',
       // `powershell`, not `pwsh`: Windows PowerShell 5.1 is what is installed here - `Get-Command pwsh`
       // returns nothing, so a profile that named the PS 7 verb would print a fix that cannot run.
       sitemap: 'powershell -NoProfile -ExecutionPolicy Bypass -File survey-brealstate/fetch-pages.ps1',
     },
     /** Printed when the startup probe fails. The probe is off, so this is the "how do I serve it" note. */
-    startHint: 'cd D:\\2024\\BRealState; $env:DB_CONNECTION = \'sqlite\'; $env:DB_DATABASE = \'D:\\2024\\BRealState\\database\\database.sqlite\'; php artisan serve --host=localhost --port=8000',
+    startHint: 'cd ../brealstate; $env:DB_CONNECTION = \'sqlite\'; $env:DB_DATABASE = (Resolve-Path database/database.sqlite); php artisan serve --host=localhost --port=8000',
   },
 
   /**

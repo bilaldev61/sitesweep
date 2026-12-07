@@ -463,20 +463,25 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
   }
 }
 
-/** One page, bounded like a Playwright test: a hung page fails on its own instead of stalling the census. */
-async function measure(run: () => Promise<string[]>, label: string): Promise<string | null> {
+/**
+ * One page, bounded like a Playwright test: a hung page fails on its own instead of stalling the census.
+ *
+ * `failure` is the run's problem - the page could not be measured. `pageErrors` are the page's own
+ * uncaught exceptions: the row is written and they are in it, so they are findings about the site, and
+ * they do not fail the run (a site with a script error is exactly what a sweep is for finding).
+ */
+async function measure(run: () => Promise<string[]>, label: string): Promise<{ failure: string | null; pageErrors: string[] }> {
   let timer: NodeJS.Timeout | undefined
   try {
-    const errors = await Promise.race([
+    const pageErrors = await Promise.race([
       run(),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`timed out after ${PAGE_TIMEOUT_MS / 1000}s`)), PAGE_TIMEOUT_MS)
       }),
     ])
-    // The row is already written - an uncaught app error is a finding, so the page still counts as failed.
-    return errors.length ? `${errors.length} uncaught browser error(s) on ${label}:\n    ${errors.join('\n    ')}` : null
+    return { failure: null, pageErrors }
   } catch (error) {
-    return `${label}: ${error instanceof Error ? error.message : String(error)}`
+    return { failure: `${label}: ${error instanceof Error ? error.message : String(error)}`, pageErrors: [] }
   } finally {
     clearTimeout(timer)
   }
@@ -538,6 +543,7 @@ async function main(): Promise<number> {
 
   const server = usesExternalOrigin() ? null : await startServer(baseUrl)
   const failures: string[] = []
+  const withPageErrors: string[] = []
   let browser: Browser | null = null
   const stop = () => {
     stopServer(server)
@@ -554,10 +560,15 @@ async function main(): Promise<number> {
       const profile = profileOf(spec, chromeVersion)
       console.log(`\n[survey] ${profile.label}: phase 1, the vitals journey`)
       for (const item of pages) {
-        const failure = await measure(() => journey(browser!, profile, baseUrl, item, traceMode), `${item.pathname} (${profile.name})`)
+        const label = `${item.pathname} (${profile.name})`
+        const { failure, pageErrors } = await measure(() => journey(browser!, profile, baseUrl, item, traceMode), label)
         if (failure) {
           failures.push(failure)
           console.log(`  [vitals:${profile.name}] FAILED ${failure}`)
+        }
+        if (pageErrors.length) {
+          withPageErrors.push(label)
+          console.log(`  [vitals:${profile.name}] ${pageErrors.length} uncaught script error(s) on this page - recorded as a finding:\n    ${pageErrors.join('\n    ')}`)
         }
       }
       if (lighthouseAudits()) {
@@ -572,6 +583,9 @@ async function main(): Promise<number> {
     process.off('SIGINT', stop)
   }
 
+  if (withPageErrors.length) {
+    console.log(`\n[survey] uncaught script errors on ${withPageErrors.length} page(s) - findings about the site, listed in the dashboard; the run itself is complete`)
+  }
   if (failures.length) {
     console.log(`\n[survey] ${failures.length} failure(s) - the census is incomplete:`)
     for (const failure of failures) console.log(`  - ${failure}`)

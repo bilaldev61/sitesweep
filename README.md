@@ -20,7 +20,8 @@ problems repeat across many pages - so one fix can solve dozens of pages at once
 - **Core Web Vitals (CWV)**: LCP, INP and CLS, plus FCP and TTFB, measured while it scrolls the page and
   clicks a button you choose, as a visitor would - including *what* moved the layout and *what* slowed the click
 - **Lighthouse** scores and failed checks for performance, accessibility, SEO and best practices,
-  under a simulated slow phone on a 4G connection
+  under a simulated slow phone on a 4G connection for phone and tablet, and Lighthouse's own desktop
+  settings for desktop
 - **Browser errors** - console errors, images and scripts that failed to load, uncaught exceptions
 - **Before / after** - pin a run, make your fixes, run again, and see exactly what improved or got
   worse, with the normal run-to-run noise filtered out
@@ -61,6 +62,17 @@ sitesweep dashboard            # re-render the dashboard from the data on disk
 sitesweep noise                # measure this site's run-to-run noise (see below)
 sitesweep --config=other.mjs   # use another config file
 ```
+
+sitesweep either measures a site that is already running (`site.origin`), or runs a command that
+builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
+
+`site.origin` can be a live site. sitesweep only reads pages - it loads each one, scrolls, and clicks
+the one button you name; it never submits forms, signs in or buys anything - and it prints how many
+page loads a run will make. Ask before you sweep a site that is not yours.
+
+**Exit code:** 0 when every page was measured, 1 when a page could not be (it timed out, or
+Lighthouse could not audit it). Problems found *on* pages - script errors, low scores, failed checks -
+are findings in the dashboard and never fail the run.
 
 ### Noise: is a change real?
 
@@ -109,13 +121,6 @@ lcp     /products/action-4k run 3: 2111 ms - other runs 744, 745
 If a metric has such results on more than a fifth of a device's pages, nothing is left out for it:
 that metric is genuinely unstable on that device, and the output says so.
 
-sitesweep either measures a site that is already running (`site.origin`), or runs a command that
-builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
-
-`site.origin` can be a live site. sitesweep only reads pages - it loads each one, scrolls, and clicks
-the one button you name; it never submits forms, signs in or buys anything - and it prints how many
-page loads a run will make. Ask before you sweep a site that is not yours.
-
 ## Config
 
 A config only needs what is particular to your site; everything else has a default. This one is
@@ -136,6 +141,28 @@ comparison uses, and more - are commented in
 [`examples/bstore.config.mjs`](examples/bstore.config.mjs) (a React storefront with a JSON API);
 [`examples/brealstate.config.mjs`](examples/brealstate.config.mjs) is a Laravel site with no API.
 
+### Devices
+
+By default every page is measured on three devices: mobile (390x844), tablet (820x1180) and desktop
+(1920x1080). List your own to measure the sizes you care about - your own phone, a laptop. Your list
+replaces the default three, so copy in any of those you still want:
+
+```js
+devices: [
+  { name: 'myphone', label: 'My phone 412x915', viewport: { width: 412, height: 915 },
+    deviceScaleFactor: 2.6, isMobile: true, hasTouch: true, formFactor: 'mobile' },
+  { name: 'laptop', label: 'Laptop 1366x768', viewport: { width: 1366, height: 768 },
+    deviceScaleFactor: 1, isMobile: false, hasTouch: false, formFactor: 'desktop' },
+],
+```
+
+- `name` becomes the flag: `sitesweep --laptop`, `sitesweep noise --myphone`.
+- `viewport` is in CSS pixels - open whatismyviewport.com on the phone to read its size.
+- `formFactor` picks Lighthouse's settings: `'mobile'` (simulated slow phone) or `'desktop'`.
+- This copies the screen size and touch, not the device's speed: the journey runs at your computer's
+  speed, and Lighthouse simulates the speed its `formFactor` setting stands for.
+
 ## Status
 
-Early: used on three sites so far.
+Early: used on three sites so far, all on Windows. macOS and Linux should work, but are untested -
+an issue on GitHub is welcome if they do not.
