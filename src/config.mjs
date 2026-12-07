@@ -68,6 +68,9 @@ function merge(base, override) {
 const config = merge(defaults, loaded.default)
 export default config
 
+/** The site's file alone, before the defaults: for the few choices that depend on what it set itself. */
+export const userConfig = loaded.default
+
 if (!config.site.origin && !config.site.serve?.preview) {
   throw new Error(
     `sitesweep: ${configFile} does not say how to reach the site. Set one of:\n` +

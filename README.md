@@ -70,19 +70,44 @@ regression. sitesweep ships default noise floors measured on another site; `site
 measures your own:
 
 ```sh
-sitesweep noise                # 10 pages (spread across page types) x 3 runs
-sitesweep noise --pages=5      # fewer pages, faster
-sitesweep noise --runs=5       # more runs, steadier numbers
-sitesweep noise --all-pages    # every page (slow)
+sitesweep noise                            # first device in the config, 10 pages x 3 runs
+sitesweep noise --all                      # every device, each with its own floors
+sitesweep noise --all --pages=5            # every device, 5 pages
+sitesweep noise --all --pages=5 --runs=5   # every device, 5 pages, 5 runs
+sitesweep noise --mobile --pages=3         # only mobile, 3 pages
+sitesweep noise --all-pages                # every page (slow)
 ```
+
+- `--pages=N` - how many pages (default 10), picked across page types (home, listing, product...);
+  every device uses the same pages.
+- `--runs=N` - how many times each page is checked on each device (default 3). More runs give steadier
+  numbers; 3 or more are needed to spot an unlucky load.
+- Device flags (`--mobile`, `--tablet`, `--desktop`, or any device name in your config) or `--all` -
+  which devices. Without one, only the first device in the config is measured.
+
+The cost multiplies: pages x runs x devices checks, and each check is two page loads (sitesweep's
+visit and Lighthouse). `--all` on 10 pages with 3 runs is 90 checks, 180 page loads - about an hour on
+a typical local site. Fewer pages or devices make it faster.
 
 It writes `sitesweep-noise.json`, and every comparison after that uses it. A metric it could not
 measure (INP needs a click) keeps the default. Run it on unchanged code, on the machine you measure on.
 
-One unlucky load can distort the result - a page at 745 ms twice and 2111 ms once. With three or more
-runs, a value far from the other runs of the same page (which agree with each other) is left out, and
-named in the output and the file. If a metric has such results on more than a fifth of its pages, they
-are all kept: that metric is genuinely unstable on your site.
+**Each device gets its own floors**, never one shared number - a simulated slow phone wobbles far more
+than a desktop, so a shared number would raise false alarms on one and hide real regressions on the
+other. Devices measured earlier are kept (measure mobile today, desktop tomorrow, and both stay), and a
+device with no floors of its own uses the sitesweep default for that kind of device.
+
+**Unlucky loads are left out, and listed.** One slow load can distort the result - a page at 745 ms
+twice and 2111 ms once. With 3 or more runs, for each device, page and metric, a value far from the
+other runs (which agree with each other) is left out. Each one is printed with its page, run, value and
+the other runs' values (the first 10 per device; all of them are saved in `sitesweep-noise.json`):
+
+```
+lcp     /products/action-4k run 3: 2111 ms - other runs 744, 745
+```
+
+If a metric has such results on more than a fifth of a device's pages, nothing is left out for it:
+that metric is genuinely unstable on that device, and the output says so.
 
 sitesweep either measures a site that is already running (`site.origin`), or runs a command that
 builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.

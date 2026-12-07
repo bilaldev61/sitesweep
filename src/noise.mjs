@@ -16,7 +16,7 @@
  *     sitesweep noise --desktop       # another device, or --all for every device
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -53,7 +53,7 @@ const EXTERNAL = Boolean(survey.site.origin)
 const ORIGIN = String(survey.site.origin || survey.site.previewOrigin)
 
 /** The metrics a comparison judges: the keys of `noise` in the config. */
-const KEYS = Object.keys(survey.noise).filter((key) => key !== 'provenance')
+const KEYS = Object.keys(survey.noise).filter((key) => key !== 'provenance' && key !== 'byDevice')
 
 console.log(
   `sitesweep noise: ${runs} runs of ${allPages ? 'every page' : `${sample} pages spread across page types`} on ${devices.join(' + ')}, against ${ORIGIN}\n` +
@@ -106,45 +106,61 @@ try {
 
 if (measured.length < 2) fail(`only ${measured.length} of ${runs} runs measured anything - see the errors above. Nothing was written.`)
 
-const { noise, pairs, outliers, unstable } = computeNoise(measured, KEYS)
+// One floor per device: a simulated slow phone wobbles far more than a desktop, so a pooled number
+// would be too tight for one and too loose for the other.
 const ids = [...new Set(measured.flatMap((run) => [...run.keys()]))]
 const pages = [...new Set(ids.map((id) => id.split('__').slice(1).join('__')))]
+const byDevice = {}
+for (const device of devices) {
+  const only = measured.map((run) => new Map([...run].filter(([id]) => id.startsWith(`${device}__`))))
+  if (only.every((run) => run.size === 0)) continue
+  byDevice[device] = { measuredAt: new Date().toISOString(), runs: measured.length, pages: pages.length, ...computeNoise(only, KEYS) }
+}
+if (Object.keys(byDevice).length === 0) fail('no device produced rows in two runs - nothing was written.')
+
+// A device measured earlier keeps its floors: `noise --mobile` then `noise --desktop` adds up.
+const previous = (() => {
+  if (!existsSync(FILE)) return {}
+  try {
+    return JSON.parse(readFileSync(FILE, 'utf8')).byDevice ?? {}
+  } catch {
+    return {}
+  }
+})()
 const result = {
   tool: 'sitesweep noise',
-  measuredAt: new Date().toISOString(),
+  schema: 2,
   origin: ORIGIN,
   config: configSource,
-  runs: measured.length,
-  devices,
-  pages,
   method:
-    'For each metric: |a - b| between every pair of runs on the same page and device; [p75, p95] of those differences (nearest rank). null where fewer than 5 differences could be taken. ' +
+    'Per device and metric: |a - b| between every pair of runs on the same page; [p75, p95] of those differences (nearest rank). null where fewer than 5 differences could be taken. ' +
     'With 3+ runs, a value far from the other runs of the same page (which agree closely) is set aside as an outlier and listed in `outliers`, unless a metric has them on more than a fifth of its pages.',
-  pairs,
-  noise,
-  outliers,
-  unstable,
+  pageList: pages,
+  byDevice: { ...previous, ...byDevice },
 }
 writeFileSync(FILE, `${JSON.stringify(result, null, 2)}\n`, 'utf8')
 
 const unit = (key) => (SCORE_KEYS.has(key) ? ' pts' : CLS_KEYS.has(key) ? '' : ' ms')
 const show = (key, floor) => (Array.isArray(floor) ? `${floor[0]}${unit(key)} / ${floor[1]}${unit(key)}` : 'not measured')
-console.log(`\nsitesweep noise: ${measured.length} runs of ${pages.length} pages on ${devices.join(' + ')}`)
-console.log(`  ${'metric'.padEnd(8)} ${'this site (p75 / p95)'.padEnd(26)} ${'default'.padEnd(22)} pairs`)
-for (const key of KEYS) {
-  console.log(`  ${key.padEnd(8)} ${show(key, noise[key]).padEnd(26)} ${show(key, survey.noise[key]).padEnd(22)} ${pairs[key]}`)
-}
-if (outliers.length) {
-  console.log(`\n  ${outliers.length} unusual result(s) left out - the other runs of the same page agreed, this one did not:`)
-  for (const o of outliers.slice(0, 10)) {
-    console.log(`    ${o.metric.padEnd(7)} ${o.page} (${o.device}) run ${o.run}: ${o.value}${unit(o.metric)} - other runs ${o.others.join(', ')}`)
+console.log(`\nsitesweep noise: ${measured.length} runs of ${pages.length} pages`)
+for (const [device, found] of Object.entries(byDevice)) {
+  console.log(`\n  ${device}`)
+  console.log(`    ${'metric'.padEnd(8)} ${'this site (p75 / p95)'.padEnd(26)} pairs`)
+  for (const key of KEYS) console.log(`    ${key.padEnd(8)} ${show(key, found.noise[key]).padEnd(26)} ${found.pairs[key]}`)
+  if (found.outliers.length) {
+    console.log(`    ${found.outliers.length} unusual result(s) left out - the other runs of the same page agreed, this one did not:`)
+    for (const o of found.outliers.slice(0, 10)) {
+      console.log(`      ${o.metric.padEnd(7)} ${o.page} run ${o.run}: ${o.value}${unit(o.metric)} - other runs ${o.others.join(', ')}`)
+    }
+    if (found.outliers.length > 10) console.log(`      ... and ${found.outliers.length - 10} more, listed in ${path.basename(FILE)}`)
   }
-  if (outliers.length > 10) console.log(`    ... and ${outliers.length - 10} more, listed in ${path.basename(FILE)}`)
+  for (const u of found.unstable) console.log(`    ${u.key}: unusual results on ${u.pages} of ${u.of} pages - too many to be bad luck, so all were kept`)
+  const missing = KEYS.filter((key) => !found.noise[key])
+  if (missing.length) console.log(`    not measured here, so the default stays in use: ${missing.join(', ')}`)
 }
-for (const u of unstable) {
-  console.log(`  ${u.key}: unusual results on ${u.pages} of ${u.of} pages - too many to be bad luck, so all were kept`)
-}
-const missing = KEYS.filter((key) => !noise[key])
-if (missing.includes('inp') && !survey.journey.click) console.log('  inp needs a click to measure: set journey.click in the config')
-if (missing.length) console.log(`  not measured here, so the config's value stays in use: ${missing.join(', ')}`)
+if (!survey.journey.click) console.log('\n  inp needs a click to measure: set journey.click in the config')
+const kept = Object.keys(previous).filter((device) => !(device in byDevice))
+if (kept.length) console.log(`\n  kept from an earlier noise run: ${kept.join(', ')}`)
+const unmeasured = DEVICES.filter((device) => !(device in result.byDevice))
+if (unmeasured.length) console.log(`  no floors of its own yet (uses the defaults): ${unmeasured.join(', ')} - add them with \`sitesweep noise --${unmeasured[0]}\``)
 console.log(`\nwritten: ${path.relative(projectRoot, FILE) || FILE} - every comparison from now on uses it (re-render now with \`sitesweep dashboard\`)`)

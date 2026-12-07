@@ -13,7 +13,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
-import survey, { fromRoot } from './config.mjs'
+import survey, { fromRoot, userConfig } from './config.mjs'
+import defaults from './defaults.mjs'
 
 /**
  * Thresholds: [good ceiling, poor ceiling]. Above the second one is `poor`.
@@ -34,7 +35,24 @@ const CATEGORY_BANDS = survey.categoryBands
  * but unmeasured: a delta there is labelled rather than coloured. `provenance` says what the numbers
  * came from and is printed wherever the dashboard claims they are measured.
  */
-const { provenance: CONFIG_PROVENANCE, ...CONFIG_NOISE } = survey.noise
+const { provenance: CONFIG_PROVENANCE, byDevice: _configByDevice, ...CONFIG_NOISE } = survey.noise
+/** Floors a site's own config sets for one device by name: `noise: { byDevice: { mobile: {...} } }`. */
+const USER_BY_DEVICE = userConfig.noise?.byDevice ?? {}
+/** A site that wrote its own flat `noise` floors meant them for every device; the per-device defaults stand back. */
+const USER_SET_FLAT = Object.keys(userConfig.noise ?? {}).some((key) => key !== 'provenance' && key !== 'byDevice')
+const DEFAULT_BY_DEVICE = defaults.noise.byDevice ?? {}
+
+/**
+ * Which of the default device profiles a device is closest to. A device named mobile, tablet or desktop
+ * is that one; a custom one (`myphone`, `laptop`) is judged by its emulation.
+ */
+function deviceClass(name) {
+  if (name in DEFAULT_BY_DEVICE) return name
+  const device = survey.devices.find((entry) => entry.name === name)
+  if (device?.isMobile) return 'mobile'
+  if (device?.hasTouch) return 'tablet'
+  return 'desktop'
+}
 
 /**
  * What `sitesweep noise` measured on this site, if it has been run. Its floors replace the config's
@@ -50,14 +68,55 @@ const MEASURED_NOISE = (() => {
     return null
   }
 })()
-const MEASURED_FLOORS = Object.fromEntries(Object.entries(MEASURED_NOISE?.noise ?? {}).filter(([, floor]) => Array.isArray(floor)))
-const NOISE = { ...CONFIG_NOISE, ...MEASURED_FLOORS }
-const NOISE_PROVENANCE = MEASURED_NOISE
-  ? `on this site by \`sitesweep noise\` on ${String(MEASURED_NOISE.measuredAt).slice(0, 10)} (${MEASURED_NOISE.runs} runs of ${MEASURED_NOISE.pages?.length} pages on ${MEASURED_NOISE.devices?.join(', ')})` +
-    (Object.keys(CONFIG_NOISE).some((key) => !(key in MEASURED_FLOORS) && Array.isArray(CONFIG_NOISE[key]))
-      ? `; ${Object.keys(CONFIG_NOISE).filter((key) => !(key in MEASURED_FLOORS) && Array.isArray(CONFIG_NOISE[key])).join(', ')} from the config (${CONFIG_PROVENANCE})`
-      : '')
-  : CONFIG_PROVENANCE
+/** This device's floors from the noise file: per device (0.2.1+), or one set for every device (0.2.0). */
+function measuredFor(device) {
+  const file = MEASURED_NOISE
+  if (!file) return null
+  if (file.byDevice) {
+    const found = file.byDevice[device]
+    return found ? { floors: found.noise ?? {}, text: `measured on this site by \`sitesweep noise\` on ${String(found.measuredAt).slice(0, 10)} (${found.runs} runs of ${found.pages} pages)` } : null
+  }
+  return file.noise
+    ? { floors: file.noise, text: `measured on this site by \`sitesweep noise\` on ${String(file.measuredAt).slice(0, 10)} on ${(file.devices ?? []).join(', ')}, used for every device` }
+    : null
+}
+
+const NOISE_CACHE = new Map()
+/**
+ * The floors one device is judged by, and where each came from. Layers, each replacing the one before
+ * wherever it has a number: the config's flat `noise` (the defaults' unless the site wrote its own) ->
+ * the sitesweep default for this kind of device (only when the site wrote no flat floors) -> the
+ * config's `noise.byDevice[device]` -> what `sitesweep noise` measured for this device.
+ */
+function noiseFor(device) {
+  if (NOISE_CACHE.has(device)) return NOISE_CACHE.get(device)
+  const kind = deviceClass(device)
+  const measured = measuredFor(device)
+  const layers = [
+    { floors: CONFIG_NOISE, text: USER_SET_FLAT ? `set in the config (${CONFIG_PROVENANCE})` : `sitesweep defaults (${CONFIG_PROVENANCE})` },
+    ...(USER_SET_FLAT ? [] : [{ floors: DEFAULT_BY_DEVICE[kind] ?? {}, text: `sitesweep defaults for a ${kind} - measured on another site, so run \`sitesweep noise --${device}\` for this one's` }]),
+    { floors: USER_BY_DEVICE[device] ?? {}, text: `set for ${device} in the config` },
+    ...(measured ? [measured] : []),
+  ]
+  const floors = {}
+  const from = {}
+  for (const layer of layers) {
+    for (const [key, floor] of Object.entries(layer.floors)) {
+      if (key === 'provenance' || !(key in CONFIG_NOISE)) continue
+      if (Array.isArray(floor) || !(key in floors)) {
+        floors[key] = Array.isArray(floor) ? floor : null
+        if (Array.isArray(floor)) from[key] = layer.text
+      }
+    }
+  }
+  // One sentence per source, naming its metrics only when more than one source is in play.
+  const groups = new Map()
+  for (const key of Object.keys(floors)) if (from[key]) groups.set(from[key], [...(groups.get(from[key]) ?? []), key])
+  const text = groups.size <= 1 ? [...groups.keys()][0] ?? CONFIG_PROVENANCE : [...groups].map(([source, keys]) => `${keys.join(', ')}: ${source}`).join('; ')
+  const result = { floors, text, measured: Boolean(measured) }
+  NOISE_CACHE.set(device, result)
+  return result
+}
 
 /** The Event Timing floor the collector is configured with - the smallest reportable interaction. */
 const EVENT_FLOOR_MS = Number(survey.collector.eventFloorMs)
@@ -416,11 +475,11 @@ function summariseChecks(rows, pageTotal) {
  * how sure the tool is - `noise` (inside the measured p75), `possible`, `signal` (past the p95) - or
  * `unknown` where the noise was never measured, which is every journey number.
  */
-function deltaOf(key, now, before) {
+function deltaOf(key, now, before, device) {
   if (typeof now !== 'number' || typeof before !== 'number') return null
   const round = (value) => (Math.abs(value) < 1 ? Number(value.toFixed(4)) : Math.round(value))
   const diff = round(now - before)
-  const band = NOISE[key]
+  const band = noiseFor(device).floors[key]
   if (diff === 0) return { key, from: round(before), to: round(now), diff: 0, dir: 'same', level: 'same', band: null }
   const spread = Math.abs(diff)
   let level
@@ -489,7 +548,7 @@ function compareRuns(allBaselineRows, rows, meta) {
       continue
     }
     const d = {}
-    for (const key of COMPARE_KEYS) d[key] = deltaOf(key, row[key], before[key])
+    for (const key of COMPARE_KEYS) d[key] = deltaOf(key, row[key], before[key], row.device)
     row.baseline = d
     // A sortable "did anything actually move" number: deltas inside the measured noise of unchanged
     // code are not progress, so they do not count here.
@@ -525,7 +584,7 @@ function compareRuns(allBaselineRows, rows, meta) {
       // The largest real move either way, so the headline can name a page instead of a count.
       best: best ? { device: matched.find((r) => r.baseline?.[key] === best)?.device, pathname: matched.find((r) => r.baseline?.[key] === best)?.pathname, from: best.from, to: best.to } : null,
       worst: worst ? { device: matched.find((r) => r.baseline?.[key] === worst)?.device, pathname: matched.find((r) => r.baseline?.[key] === worst)?.pathname, from: worst.from, to: worst.to } : null,
-      floor: NOISE[key],
+      floor: Object.fromEntries([...new Set(matched.map((row) => row.device))].map((device) => [device, noiseFor(device).floors[key] ?? null])),
       moved: moved.length,
     }
   })
@@ -717,7 +776,7 @@ function buildDashboard({ root, devices, meta = {}, baselineDir = null }) {
     baseURL: meta.baseURL ?? String(survey.site.origin || survey.site.previewOrigin),
     devices,
     thresholds: TIMINGS,
-    noise: NOISE,
+    noise: Object.fromEntries(devices.map((device) => [device, noiseFor(device)])),
     // The client renders the per-row delta cells, so it needs the same join order and the same words for
     // them as the summary table above. Repeating the list inside the inline script gives you two lists
     // that drift apart the first time a metric is added.
@@ -842,12 +901,7 @@ function buildResults({ payload, all, meta }) {
       'inp counts only entries Chromium marked as an interaction (a shared interactionId), so hover and pointer-move events are not in it; interactions is that distinct count.',
       `Traces are recorded on every journey and kept only where journey INP > ${survey.trace.inpMs} ms or journey CLS > ${survey.trace.cls}. A kept file is Chrome trace JSON, roughly 2-9 MB per journey on this machine; Chrome gzips the stream, so about a fifteenth of that crossed CDP. Open a kept trace in Chrome DevTools > Performance.`,
       'checks are the failing accessibility / best-practice / SEO audits, named, with up to three blamed elements. They have no ms or KB: Lighthouse prices performance work and only counts these.',
-      // `survey.config.mjs` documents a null noise value as legal ("the noise is real but unmeasured"),
-      // so this caveat cannot assume a tuple is there. Indexing one unconditionally throws on any profile
-      // that has not been calibrated - which is every profile on its first run.
-      NOISE.clsLab && NOISE.lcp && NOISE.a11y
-        ? `Comparing two runs needs the noise field. Measured ${NOISE_PROVENANCE}: lab CLS moved up to ${NOISE.clsLab[1]} on one page, lab LCP up to ${NOISE.lcp[1]} ms. a11y, bp and seo scores moved by exactly ${NOISE.a11y[1]}.`
-        : `Comparing two runs needs the noise field, and this profile has none (${NOISE_PROVENANCE}). Every delta is therefore labelled "unknown": inside the noise, possible and signal are all unavailable until the same unchanged code has been run repeatedly to establish the spread.`,
+      `Comparing two runs needs noise floors - how far a number moves between runs of unchanged code - and each device is judged by its own: ${Object.entries(payload.noise ?? {}).map(([device, n]) => `${device}: ${n.text}`).join('; ')}. A metric with no floor is labelled "unknown" rather than judged.`,
       'Nothing here is CrUX field data, and no measured number can fail the run: the survey measures, the dashboard judges.',
     ],
     files: {
@@ -910,19 +964,20 @@ function render(payload) {
    * of 300 ms on lab LCP looks like progress and is nothing: unchanged code moved 259 ms between runs
    * at p75.
    */
-  const noiseLine = Object.entries(payload.noise ?? {})
+  const noiseLine = (floors) => Object.entries(floors)
     .filter(([, floor]) => Array.isArray(floor))
     .map(([key, floor]) => `<li><b>${esc(METRIC_LABELS[key] ?? key)}</b> ${floor[0] === 0 ? 'did not move at all' : `p75 ${fmtValue(key, floor[0])} · p95 ${fmtValue(key, floor[1])}`}</li>`)
     .join('')
+  const noiseByDevice = Object.entries(payload.noise ?? {})
   const compareBody = c
     ? (() => {
         const head = `<p class="lede">Against the baseline captured <b>${esc(c.capturedAt ?? 'unknown')}</b> · ${c.rowsMatched} of ${c.rowsTotal} rows matched by page and device · source run ${esc(c.sourceRun?.startedAt ?? 'unknown')}.</p>` +
           (c.scope?.baselineRowsLeftOut ? `<p class="note-box small">Partial run: ${esc(scopeText(c.scope))}.</p>` : '')
         const noise = `<details class="fold"><summary>How big must a change be to count? (measured noise)</summary>
-          <p>Measured ${NOISE_PROVENANCE}, so a change inside these numbers is not progress:</p>
-          <ul class="noise">${noiseLine}</ul>
+          <p>Each device is judged by its own floors - a simulated slow phone wobbles far more than a desktop. A change inside these numbers is not progress:</p>
+          ${noiseByDevice.map(([device, n]) => `<h4>${esc(device)}</h4><p class="muted small">${esc(n.text)}</p><ul class="noise">${noiseLine(n.floors)}</ul>`).join('')}
           <p>${(() => {
-            const missing = Object.keys(NOISE).filter((key) => !Array.isArray(NOISE[key])).map((key) => METRIC_LABELS[key] ?? key)
+            const missing = [...new Set(noiseByDevice.flatMap(([, n]) => Object.keys(n.floors).filter((key) => !Array.isArray(n.floors[key]))))].map((key) => METRIC_LABELS[key] ?? key)
             return missing.length
               ? `${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no measured floor, so a change there is labelled <span class="lv unknown">noise unmeasured</span> instead of coloured - run <code>sitesweep noise</code> to measure ${missing.length === 1 ? 'it' : 'them'}. `
               : ''

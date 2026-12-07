@@ -17,8 +17,13 @@ Commands:
   run        measure the site (the default)
   baseline   pin the current results as the "before" half of the comparison
   dashboard  re-render dashboard.html from the data on disk
-  noise      measure how much this site's numbers wobble between runs (default 10 pages x 3 runs),
-             so the before/after comparison can tell a real change from noise
+  noise      measure how much this site's numbers wobble between runs, per device, so the
+             before/after comparison can tell a real change from noise. Defaults: first device,
+             10 pages, 3 runs. Unlucky one-off loads are left out and listed.
+               --all / --mobile ...  which devices (each gets its own floors)
+               --pages=N             how many pages (same pages on every device)
+               --runs=N              checks per page per device (3+ to spot unlucky loads)
+             e.g. sitesweep noise --all --pages=5 --runs=5
 
 Options:
   --config=<file>   the config to use (default: sitesweep.config.mjs, then survey.config.mjs, in this folder)

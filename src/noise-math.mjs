@@ -26,8 +26,8 @@ const MAX_OUTLIER_SHARE = 0.2
 function minimumGap(key, othersMedian) {
   if (SCORE_KEYS.has(key)) return 10
   if (CLS_KEYS.has(key)) return 0.05
-  // Timings: half the page's usual value, and never under 50 ms - a jump from 2 ms to 9 ms is not one.
-  return Math.max(50, 0.5 * Math.abs(othersMedian))
+  // Timings: a quarter of the page's usual value, and never under 50 ms - a jump from 2 ms to 9 ms is not one.
+  return Math.max(50, 0.25 * Math.abs(othersMedian))
 }
 
 const median = (values) => {

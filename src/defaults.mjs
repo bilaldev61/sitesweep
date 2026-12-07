@@ -112,6 +112,11 @@ export default {
    * is reported as noise, not as a fix or a regression. These were measured on one site and machine:
    * run `sitesweep noise` to measure your own. Its file (output.noise) replaces these numbers; these
    * stay as the fallback for any metric it could not measure.
+   *
+   * Each device is judged by its own: `byDevice` holds a set per kind of device, measured with
+   * `sitesweep noise --all` on BStore (10 pages x 3 runs, served on localhost, one-off unlucky loads
+   * left out). A custom device uses the set of the kind it emulates. The flat numbers above `byDevice`
+   * are the older single set; they only matter to a config that writes its own flat `noise`.
    */
   noise: {
     lcp: [259, 631],
@@ -129,6 +134,13 @@ export default {
     cls: [0.002, 0.02],
     ttfb: [2, 16],
     provenance: 'sitesweep defaults - measured on another site; re-measure for yours with `sitesweep noise`',
+    // TTFB here is localhost: on desktop and tablet it was unstable (a few slow first bytes on 3-4 of 10
+    // pages, all kept), and a site behind a network wobbles more still.
+    byDevice: {
+      mobile: { lcp: [90, 132], fcp: [8, 61], tbt: [41, 109], si: [10, 116], clsLab: [0, 0], perf: [1, 3], a11y: [0, 0], bp: [0, 0], seo: [0, 0], inp: [8, 32], cls: [0, 0.078], ttfb: [2, 39] },
+      tablet: { lcp: [58, 242], fcp: [8, 29], tbt: [22, 30], si: [18, 229], clsLab: [0.097, 0.196], perf: [3, 10], a11y: [0, 0], bp: [0, 0], seo: [0, 0], inp: [16, 40], cls: [0.003, 0.013], ttfb: [57, 303] },
+      desktop: { lcp: [36, 83], fcp: [15, 58], tbt: [0, 6], si: [54, 150], clsLab: [0, 0.017], perf: [0, 1], a11y: [0, 0], bp: [0, 0], seo: [0, 0], inp: [16, 32], cls: [0, 0.017], ttfb: [10, 285] },
+    },
   },
 
   output: {
