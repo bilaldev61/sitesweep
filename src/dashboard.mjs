@@ -1882,4 +1882,4 @@ export function rebuildDashboard() {
   return 0
 }
 
-export { buildDashboard, readRows, summaryLines, TIMINGS }
+export { buildDashboard, deviceClass, noiseFor, readRows, summaryLines, TIMINGS }

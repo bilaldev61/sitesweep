@@ -1,0 +1,110 @@
+// The commands a user types, and the config they load - no browser, no site needed.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import path from 'node:path'
+import { after, describe, it } from 'node:test'
+import { cleanup, cli, config, evaluate, project, srcUrl } from './helpers.mjs'
+
+after(cleanup)
+
+// Nothing answers on port 9, so init's sitemap probe fails fast and asks for a list of pages.
+const ORIGIN = 'http://127.0.0.1:9'
+const answers = (...lines) => `${lines.join('\n')}\n`
+
+describe('the config', () => {
+  const load = (cfg) =>
+    evaluate(
+      project({ 'sitesweep.config.mjs': config(cfg) }),
+      `const { default: c, userConfig } = await import(${JSON.stringify(srcUrl('config.mjs'))})
+       console.log(JSON.stringify({ devices: c.devices.map((d) => d.name), brand: c.brand.site, click: c.journey.click, user: userConfig }))`,
+    )
+
+  it('fills everything the file leaves out from the defaults', () => {
+    const loaded = load({ site: { origin: ORIGIN } })
+    assert.deepEqual(loaded.devices, ['mobile', 'tablet', 'desktop'])
+    assert.equal(loaded.brand, 'My site')
+  })
+
+  it('merges objects field by field, and replaces arrays outright', () => {
+    const loaded = load({ site: { origin: ORIGIN }, brand: { site: 'Mine' }, devices: [{ name: 'only', viewport: { width: 1, height: 1 } }] })
+    assert.equal(loaded.brand, 'Mine')
+    assert.deepEqual(loaded.devices, ['only'])
+  })
+
+  it('keeps the file alone as userConfig', () => {
+    assert.deepEqual(load({ site: { origin: ORIGIN } }).user, { site: { origin: ORIGIN } })
+  })
+
+  it('refuses a config that names neither a site nor a way to serve one', () => {
+    const dir = project({ 'sitesweep.config.mjs': config({ brand: { site: 'x' } }) })
+    assert.throws(() => evaluate(dir, `await import(${JSON.stringify(srcUrl('config.mjs'))})`), /origin|preview/)
+  })
+})
+
+describe('sitesweep --help and unknown commands', () => {
+  it('prints the commands, noise included', () => {
+    const result = cli(project(), ['--help'])
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /sitesweep noise/)
+  })
+
+  it('refuses a command it does not know', () => {
+    const result = cli(project(), ['sweep-everything'])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /unknown command/)
+  })
+})
+
+describe('sitesweep init', () => {
+  it('writes a config from four answers, and a .gitignore when there is none', () => {
+    const dir = project()
+    const result = cli(dir, ['init'], answers('Test shop', 'a', ORIGIN, '/, /about', 'Menu (open)'))
+    assert.equal(result.status, 0, result.stderr)
+    const written = readFileSync(path.join(dir, 'sitesweep.config.mjs'), 'utf8')
+    assert.match(written, /site: "Test shop"/)
+    assert.match(written, new RegExp(`origin: "${ORIGIN.replace(/[.]/g, '\\.')}"`))
+    assert.match(written, /urls: \["\/","\/about"\]/)
+    assert.match(written, /namePattern: "Menu \\\\\(open\\\\\)"/, 'button text is escaped for a regular expression')
+    assert.equal(readFileSync(path.join(dir, '.gitignore'), 'utf8'), '# sitesweep output\nsitesweep-results/\nsitesweep-baseline/\n')
+  })
+
+  it('writes a config sitesweep can load', () => {
+    const dir = project()
+    cli(dir, ['init'], answers('Loadable', 'a', ORIGIN, '/', ''))
+    const loaded = evaluate(dir, `const { default: c } = await import(${JSON.stringify(srcUrl('config.mjs'))}); console.log(JSON.stringify({ origin: c.site.origin, click: c.journey.click }))`)
+    assert.deepEqual(loaded, { origin: ORIGIN, click: null })
+  })
+
+  it('adds to an existing .gitignore once, never twice', () => {
+    const dir = project({ '.gitignore': 'node_modules/\n' })
+    cli(dir, ['init'], answers('A', 'a', ORIGIN, '/', ''))
+    cli(dir, ['init', '--force'], answers('A', 'a', ORIGIN, '/', ''))
+    const ignore = readFileSync(path.join(dir, '.gitignore'), 'utf8')
+    assert.match(ignore, /^node_modules\//)
+    assert.equal(ignore.match(/sitesweep-results\//g).length, 1)
+  })
+
+  it('will not overwrite a config without --force', () => {
+    const dir = project({ 'sitesweep.config.mjs': config({ site: { origin: ORIGIN } }) })
+    const result = cli(dir, ['init'], answers('B', 'a', ORIGIN, '/', ''))
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /already exists/)
+  })
+})
+
+describe('commands with nothing measured yet', () => {
+  it('sitesweep baseline never pins an empty run', () => {
+    const dir = project({ 'sitesweep.config.mjs': config({ site: { origin: ORIGIN } }), 'sitesweep-results/data/vitals/.keep': '' })
+    const result = cli(dir, ['baseline'])
+    assert.notEqual(result.status, 0)
+    assert.match(result.stderr + result.stdout, /never pinned/)
+    assert.equal(existsSync(path.join(dir, 'sitesweep-baseline', 'BASELINE.json')), false)
+  })
+
+  it('sitesweep dashboard says to run first, instead of failing on a missing folder', () => {
+    const dir = project({ 'sitesweep.config.mjs': config({ site: { origin: ORIGIN } }) })
+    const result = cli(dir, ['dashboard'])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /run `sitesweep` first/)
+  })
+})

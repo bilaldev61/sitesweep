@@ -19,6 +19,7 @@
   "scripts": {
     "types": "tsc -p tsconfig.json",
     "build": "node scripts/build.mjs",
+    "test": "node --test \"test/**/*.test.mjs\"",
     "prepack": "node scripts/build.mjs"
   },
   "dependencies": {
