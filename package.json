@@ -1,6 +1,6 @@
 {
   "name": "sitesweep",
-  "version": "0.1.3",
+  "version": "0.2.0",
   "description": "Check Core Web Vitals (CWV), accessibility, SEO and browser errors on every page of your site at once - one offline dashboard with before/after comparison.",
   "type": "module",
   "bin": {
