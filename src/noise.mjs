@@ -22,6 +22,7 @@ import path from 'node:path'
 import process from 'node:process'
 import survey, { configSource, fromRoot, projectRoot } from './config.mjs'
 import { readRows } from './dashboard.mjs'
+import { CLS_KEYS, SCORE_KEYS, computeNoise } from './noise-math.mjs'
 
 const envKey = (name) => `${survey.envPrefix}_${name}`
 const argv = process.argv.slice(2)
@@ -53,10 +54,6 @@ const ORIGIN = String(survey.site.origin || survey.site.previewOrigin)
 
 /** The metrics a comparison judges: the keys of `noise` in the config. */
 const KEYS = Object.keys(survey.noise).filter((key) => key !== 'provenance')
-const SCORE_KEYS = new Set(['perf', 'a11y', 'bp', 'seo'])
-const CLS_KEYS = new Set(['cls', 'clsLab'])
-/** Fewer differences than this and a p95 is one page's bad luck, not a floor. */
-const MIN_PAIRS = 5
 
 console.log(
   `sitesweep noise: ${runs} runs of ${allPages ? 'every page' : `${sample} pages spread across page types`} on ${devices.join(' + ')}, against ${ORIGIN}\n` +
@@ -109,32 +106,8 @@ try {
 
 if (measured.length < 2) fail(`only ${measured.length} of ${runs} runs measured anything - see the errors above. Nothing was written.`)
 
-// Every pair of runs, on every page and device both measured: |a - b|.
-const diffs = Object.fromEntries(KEYS.map((key) => [key, []]))
+const { noise, pairs, outliers, unstable } = computeNoise(measured, KEYS)
 const ids = [...new Set(measured.flatMap((run) => [...run.keys()]))]
-for (const id of ids) {
-  for (const key of KEYS) {
-    const values = measured.map((run) => run.get(id)?.[key]).filter((value) => typeof value === 'number')
-    for (let a = 0; a < values.length; a += 1) {
-      for (let b = a + 1; b < values.length; b += 1) diffs[key].push(Math.abs(values[a] - values[b]))
-    }
-  }
-}
-
-const round = (key, value) => (CLS_KEYS.has(key) ? Number(value.toFixed(3)) : Math.round(value))
-/** Nearest-rank percentile: a value that was actually observed, never an interpolated one. */
-function percentile(sorted, p) {
-  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil((p / 100) * sorted.length) - 1))]
-}
-
-const noise = {}
-const pairs = {}
-for (const key of KEYS) {
-  const sorted = diffs[key].sort((a, b) => a - b)
-  pairs[key] = sorted.length
-  noise[key] = sorted.length >= MIN_PAIRS ? [round(key, percentile(sorted, 75)), round(key, percentile(sorted, 95))] : null
-}
-
 const pages = [...new Set(ids.map((id) => id.split('__').slice(1).join('__')))]
 const result = {
   tool: 'sitesweep noise',
@@ -144,9 +117,13 @@ const result = {
   runs: measured.length,
   devices,
   pages,
-  method: 'For each metric: |a - b| between every pair of runs on the same page and device; [p75, p95] of those differences (nearest rank). null where fewer than 5 differences could be taken.',
+  method:
+    'For each metric: |a - b| between every pair of runs on the same page and device; [p75, p95] of those differences (nearest rank). null where fewer than 5 differences could be taken. ' +
+    'With 3+ runs, a value far from the other runs of the same page (which agree closely) is set aside as an outlier and listed in `outliers`, unless a metric has them on more than a fifth of its pages.',
   pairs,
   noise,
+  outliers,
+  unstable,
 }
 writeFileSync(FILE, `${JSON.stringify(result, null, 2)}\n`, 'utf8')
 
@@ -156,6 +133,16 @@ console.log(`\nsitesweep noise: ${measured.length} runs of ${pages.length} pages
 console.log(`  ${'metric'.padEnd(8)} ${'this site (p75 / p95)'.padEnd(26)} ${'default'.padEnd(22)} pairs`)
 for (const key of KEYS) {
   console.log(`  ${key.padEnd(8)} ${show(key, noise[key]).padEnd(26)} ${show(key, survey.noise[key]).padEnd(22)} ${pairs[key]}`)
+}
+if (outliers.length) {
+  console.log(`\n  ${outliers.length} unusual result(s) left out - the other runs of the same page agreed, this one did not:`)
+  for (const o of outliers.slice(0, 10)) {
+    console.log(`    ${o.metric.padEnd(7)} ${o.page} (${o.device}) run ${o.run}: ${o.value}${unit(o.metric)} - other runs ${o.others.join(', ')}`)
+  }
+  if (outliers.length > 10) console.log(`    ... and ${outliers.length - 10} more, listed in ${path.basename(FILE)}`)
+}
+for (const u of unstable) {
+  console.log(`  ${u.key}: unusual results on ${u.pages} of ${u.of} pages - too many to be bad luck, so all were kept`)
 }
 const missing = KEYS.filter((key) => !noise[key])
 if (missing.includes('inp') && !survey.journey.click) console.log('  inp needs a click to measure: set journey.click in the config')

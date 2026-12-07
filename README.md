@@ -79,6 +79,11 @@ sitesweep noise --all-pages    # every page (slow)
 It writes `sitesweep-noise.json`, and every comparison after that uses it. A metric it could not
 measure (INP needs a click) keeps the default. Run it on unchanged code, on the machine you measure on.
 
+One unlucky load can distort the result - a page at 745 ms twice and 2111 ms once. With three or more
+runs, a value far from the other runs of the same page (which agree with each other) is left out, and
+named in the output and the file. If a metric has such results on more than a fifth of its pages, they
+are all kept: that metric is genuinely unstable on your site.
+
 sitesweep either measures a site that is already running (`site.origin`), or runs a command that
 builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.
 
