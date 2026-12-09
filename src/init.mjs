@@ -47,7 +47,7 @@ console.log('A suggested answer is shown in brackets: press Enter to accept it, 
 const site = await ask('1. Name of the site, as the dashboard should show it', folderName)
 
 console.log('\n2. How should sitesweep reach the site?')
-console.log('   a) it is already running at a URL (a dev server, staging, a local WordPress)')
+console.log('   a) it is already running at a URL (a built site you started, staging, a local WordPress)')
 console.log('   b) a command builds and serves it, and sitesweep should run that command each time')
 let mode = (await ask('   a or b', 'a')).toLowerCase()
 if (mode !== 'b') mode = 'a'
