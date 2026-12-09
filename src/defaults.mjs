@@ -141,6 +141,14 @@ export default {
       tablet: { lcp: [58, 242], fcp: [8, 29], tbt: [22, 30], si: [18, 229], clsLab: [0.097, 0.196], perf: [3, 10], a11y: [0, 0], bp: [0, 0], seo: [0, 0], inp: [16, 40], cls: [0.003, 0.013], ttfb: [57, 303] },
       desktop: { lcp: [36, 83], fcp: [15, 58], tbt: [0, 6], si: [54, 150], clsLab: [0, 0.017], perf: [0, 1], a11y: [0, 0], bp: [0, 0], seo: [0, 0], inp: [16, 32], cls: [0, 0.017], ttfb: [10, 285] },
     },
+    /**
+     * The smallest change the before/after comparison can count, whatever the floors say: a floor is
+     * never below it. A short `sitesweep noise` can measure a floor of 0, and against 0 a CLS of 0.0004
+     * would read as a regression. Set any of them in the config to change it - lower on a very fast,
+     * steady site, higher on a jumpy one: `noise: { minChange: { lcp: 20 } }`. A11y, BP and SEO have
+     * none, because those scores do not wobble; set one to ignore one-point moves there too.
+     */
+    minChange: { lcp: 50, fcp: 50, si: 50, tbt: 50, ttfb: 50, inp: 50, cls: 0.01, clsLab: 0.01, perf: 2 },
   },
 
   output: {

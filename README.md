@@ -127,6 +127,14 @@ before believing it), or **within noise**. Some changes never count, whatever wa
 less on any timing, 0.01 or less on CLS, 2 points or less on Perf. A short `sitesweep noise` can find a
 metric that did not move at all, and without this minimum a CLS of 0.0004 would read as a regression.
 A11y, BP and SEO have no minimum - those scores do not wobble, so a one-point move means a check changed.
+To change a minimum, set it in the config - lower on a very fast, steady site, higher on a jumpy one:
+
+```js
+noise: { minChange: { lcp: 20, inp: 30 } }   // the others keep their defaults
+```
+
+A minimum only ever raises a floor: if `sitesweep noise` measured more movement than that, the measured
+floor still decides.
 
 The baseline is one run, so pin a typical one: if that run had a slow moment, every comparison
 against it shows a change that is not there. Run twice and pin the second, with the same apps open and

@@ -71,6 +71,17 @@ export default config
 /** The site's file alone, before the defaults: for the few choices that depend on what it set itself. */
 export const userConfig = loaded.default
 
+// A typo here would be silently ignored and the comparison would keep the built-in minimum, so say it.
+const METRICS = Object.keys(defaults.noise).filter((key) => !['provenance', 'byDevice', 'minChange'].includes(key))
+for (const [key, value] of Object.entries(userConfig.noise?.minChange ?? {})) {
+  if (!METRICS.includes(key)) {
+    throw new Error(`sitesweep: noise.minChange.${key} in ${configFile} is not a metric. Use one of: ${METRICS.join(', ')}.`)
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+    throw new Error(`sitesweep: noise.minChange.${key} in ${configFile} should be a number of 0 or more (ms for timings, e.g. 20; CLS like 0.005; points for scores), not ${JSON.stringify(value)}.`)
+  }
+}
+
 if (!config.site.origin && !config.site.serve?.preview) {
   throw new Error(
     `sitesweep: ${configFile} does not say how to reach the site. Set one of:\n` +

@@ -35,11 +35,11 @@ const CATEGORY_BANDS = survey.categoryBands
  * but unmeasured: a delta there is labelled rather than coloured. `provenance` says what the numbers
  * came from and is printed wherever the dashboard claims they are measured.
  */
-const { provenance: CONFIG_PROVENANCE, byDevice: _configByDevice, ...CONFIG_NOISE } = survey.noise
+const { provenance: CONFIG_PROVENANCE, byDevice: _configByDevice, minChange: _configMinChange, ...CONFIG_NOISE } = survey.noise
 /** Floors a site's own config sets for one device by name: `noise: { byDevice: { mobile: {...} } }`. */
 const USER_BY_DEVICE = userConfig.noise?.byDevice ?? {}
 /** A site that wrote its own flat `noise` floors meant them for every device; the per-device defaults stand back. */
-const USER_SET_FLAT = Object.keys(userConfig.noise ?? {}).some((key) => key !== 'provenance' && key !== 'byDevice')
+const USER_SET_FLAT = Object.keys(userConfig.noise ?? {}).some((key) => !['provenance', 'byDevice', 'minChange'].includes(key))
 const DEFAULT_BY_DEVICE = defaults.noise.byDevice ?? {}
 
 /**
@@ -126,12 +126,36 @@ const LOWER_IS_BETTER = new Set(['lcp', 'fcp', 'tbt', 'si', 'inp', 'ttfb', 'cls'
 const SCORE_KEYS = new Set(['perf', 'a11y', 'bp', 'seo'])
 
 /**
- * The smallest change that can count, whatever the noise floors say. A metric that did not move in a
- * short `sitesweep noise` gets a floor of 0, and against a 0 floor a CLS of 0.0004 or a 1 ms TTFB would
- * read as a real change. A11y, BP and SEO have none on purpose: those scores do not wobble between runs
- * of unchanged code, so a one-point move means a check really changed.
+ * The smallest change that can count, whatever the noise floors say: the defaults' `noise.minChange`,
+ * with any the config sets replacing them one by one. A metric that did not move in a short
+ * `sitesweep noise` gets a floor of 0, and against a 0 floor a CLS of 0.0004 or a 1 ms TTFB would read
+ * as a real change. A11y, BP and SEO have none by default: those scores do not wobble between runs of
+ * unchanged code, so a one-point move means a check really changed.
  */
-const MIN_CHANGE = { lcp: 50, fcp: 50, si: 50, tbt: 50, ttfb: 50, inp: 50, cls: 0.01, clsLab: 0.01, perf: 2 }
+const MIN_CHANGE = survey.noise.minChange ?? {}
+/** True when the site's config changed any minimum, so the dashboard says whose numbers they are. */
+const USER_SET_MIN = Object.keys(userConfig.noise?.minChange ?? {}).length > 0
+
+/**
+ * The minimums in words, metrics sharing a value grouped: "50 ms or less on LCP lab, INP journey ...;
+ * 0.010 or less on CLS lab ...". Metrics with none are named too, so a stricter one is visible.
+ */
+function minChangeText() {
+  const groups = new Map()
+  for (const key of COMPARE_KEYS) {
+    const least = MIN_CHANGE[key]
+    if (least === undefined) continue
+    const amount = SCORE_KEYS.has(key) ? `${least} point${least === 1 ? '' : 's'}` : key === 'cls' || key === 'clsLab' ? least.toFixed(3) : `${least} ms`
+    groups.set(amount, [...(groups.get(amount) ?? []), METRIC_LABELS[key] ?? key])
+  }
+  const none = COMPARE_KEYS.filter((key) => MIN_CHANGE[key] === undefined).map((key) => METRIC_LABELS[key] ?? key)
+  return [
+    ...[...groups].map(([amount, labels]) => `a change of ${amount} or less on ${labels.join(', ')}`),
+    none.length ? `no minimum on ${none.join(', ')} - those scores do not wobble, so a one-point move means a check changed` : '',
+  ]
+    .filter(Boolean)
+    .join('; ')
+}
 
 /** A change that counts: past the p95 floor, or on a metric with no floor to judge it by. */
 const isReal = (delta) => Boolean(delta) && delta.dir !== 'same' && (delta.level === 'signal' || delta.level === 'unknown')
@@ -1002,7 +1026,7 @@ function render(payload) {
               ? `${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no measured floor, so a change there is labelled <span class="lv unknown">noise unmeasured</span> instead of coloured - run <code>sitesweep noise</code> to measure ${missing.length === 1 ? 'it' : 'them'}. `
               : ''
           })()}A row missing a number on either side is left out of that metric's count, so the Rows column shows how much of the run was actually comparable.</p>
-          <p><b>Never counted, whatever the floors say:</b> a change of ${MIN_CHANGE.lcp} ms or less on any timing, ${fmtValue('cls', MIN_CHANGE.cls)} or less on CLS, ${MIN_CHANGE.perf} points or less on Perf. A11y, BP and SEO have no such minimum - those scores do not wobble, so a one-point move means a check changed.</p>
+          <p><b>Never counted, whatever the floors say</b> (${USER_SET_MIN ? 'minimums partly set in the config' : 'sitesweep defaults - change them with <code>noise: { minChange: { lcp: 20 } }</code>'}): ${minChangeText()}.</p>
           <p><b>Better / Worse</b> count only real changes, past the p95 floor. <b>Maybe</b> is a move between the p75 and p95 floors - run again before believing it. <b>Within noise</b> moved, but no more than unchanged code does.</p>
         </details>`
         const largest = (m) => {

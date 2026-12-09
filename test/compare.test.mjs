@@ -13,13 +13,16 @@ const BSTORE_MOBILE = {
 }
 const NOISE_FILE = { schema: 2, byDevice: { mobile: { measuredAt: '2026-12-09T00:00:00Z', runs: 5, pages: 3, noise: BSTORE_MOBILE } } }
 
-/** Runs `body` (which can use deltaOf, compareRuns and MIN_CHANGE) in a project with BStore's noise. */
-function inBStore(body) {
+/**
+ * Runs `body` (which can use deltaOf, compareRuns, MIN_CHANGE and noiseFor) in a project with BStore's
+ * noise, and `extra` merged into its config.
+ */
+function inBStore(body, extra = {}, noiseFile = NOISE_FILE) {
   const dir = project({
-    'sitesweep.config.mjs': config({ site: { origin: 'http://localhost:4173' } }),
-    'sitesweep-noise.json': JSON.stringify(NOISE_FILE),
+    'sitesweep.config.mjs': config({ site: { origin: 'http://localhost:4173' }, ...extra }),
+    ...(noiseFile ? { 'sitesweep-noise.json': JSON.stringify(noiseFile) } : {}),
   })
-  return evaluate(dir, `const { deltaOf, compareRuns, MIN_CHANGE } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})\n${body}`)
+  return evaluate(dir, `const { deltaOf, compareRuns, MIN_CHANGE, noiseFor } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})\n${body}`)
 }
 
 describe('one number against the baseline', () => {
@@ -123,5 +126,42 @@ describe('the minimums themselves', () => {
     assert.equal(min.clsLab, 0.01)
     assert.equal(min.perf, 2)
     for (const key of ['a11y', 'bp', 'seo']) assert.equal(min[key], undefined)
+  })
+})
+
+describe('minimums set in the config', () => {
+  const levels = `console.log(JSON.stringify({
+    inp: deltaOf('inp', 80, 56, 'mobile').level,
+    ttfb: deltaOf('ttfb', 7, 5, 'mobile').level,
+    a11y: deltaOf('a11y', 92, 93, 'mobile').level,
+    min: MIN_CHANGE,
+  }))`
+
+  it('replaces only the minimums it names, keeping the rest', () => {
+    const result = inBStore(levels, { noise: { minChange: { inp: 10, a11y: 1 } } })
+    assert.equal(result.min.inp, 10)
+    assert.equal(result.min.ttfb, 50)
+    assert.equal(result.inp, 'possible', '24 ms is past the 16 ms p75 once the minimum is 10, not 50')
+    assert.equal(result.ttfb, 'noise')
+    assert.equal(result.a11y, 'noise', 'a minimum of 1 point lets A11y ignore one-point moves')
+  })
+
+  it('never makes a floor smaller than what sitesweep noise measured', () => {
+    const result = inBStore(`console.log(JSON.stringify(deltaOf('lcp', 3037, 2937, 'mobile')))`, { noise: { minChange: { lcp: 20 } } })
+    assert.equal(result.level, 'noise', 'BStore measured a 147 ms p75 on LCP, so 100 ms stays noise')
+  })
+
+  it('does not count as setting flat floors, so each device keeps its own defaults', () => {
+    const result = inBStore(`console.log(JSON.stringify(noiseFor('mobile').floors))`, { noise: { minChange: { lcp: 20 } } }, null)
+    assert.deepEqual(result.lcp, [90, 132], 'the mobile default, not the older flat set')
+  })
+
+  it('refuses a name that is not a metric, instead of silently ignoring it', () => {
+    assert.throws(() => inBStore(levels, { noise: { minChange: { lpc: 20 } } }), /noise\.minChange\.lpc .* is not a metric/)
+  })
+
+  it('refuses a minimum that is not a number of 0 or more', () => {
+    assert.throws(() => inBStore(levels, { noise: { minChange: { lcp: -5 } } }), /should be a number of 0 or more/)
+    assert.throws(() => inBStore(levels, { noise: { minChange: { lcp: '20' } } }), /should be a number of 0 or more/)
   })
 })

@@ -53,7 +53,7 @@ const EXTERNAL = Boolean(survey.site.origin)
 const ORIGIN = String(survey.site.origin || survey.site.previewOrigin)
 
 /** The metrics a comparison judges: the keys of `noise` in the config. */
-const KEYS = Object.keys(survey.noise).filter((key) => key !== 'provenance' && key !== 'byDevice')
+const KEYS = Object.keys(survey.noise).filter((key) => !['provenance', 'byDevice', 'minChange'].includes(key))
 
 console.log(
   `sitesweep noise: ${runs} runs of ${allPages ? 'every page' : `${sample} pages spread across page types`} on ${devices.join(' + ')}, against ${ORIGIN}\n` +
