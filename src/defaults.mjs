@@ -105,6 +105,13 @@ export default {
 
   /** Google's good / poor cut-offs. */
   thresholds: { lcp: [2500, 4000], fcp: [1800, 3000], tbt: [200, 600], si: [3400, 5800], inp: [200, 500], ttfb: [800, 1800], cls: [0.1, 0.25] },
+  /**
+   * Lighthouse grades its lab numbers more strictly on a desktop run (its `formFactor: 'desktop'`
+   * scoring curves): these replace `thresholds` for FCP, Speed Index and TBT on any device measured
+   * with that preset. LCP, CLS, INP and TTFB keep one target everywhere - Google's Core Web Vitals
+   * use the same cut-offs on every device.
+   */
+  desktopThresholds: { fcp: [934, 1600], si: [1311, 2300], tbt: [150, 350] },
   categoryBands: [90, 50],
 
   /**

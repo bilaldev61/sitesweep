@@ -214,3 +214,40 @@ describe('failed checks against a smaller baseline', () => {
     assert.deepEqual(c.checks.find((x) => x[0] === 'color-contrast'), ['color-contrast', 0, 1, 'new'], 'only /a counts, not /c')
   })
 })
+
+describe('desktop targets', () => {
+  it('grades lab TBT, FCP and Speed Index on desktop with Lighthouse desktop targets, and the rest the same', () => {
+    const r = inBStore(
+      `const out = {
+         mobileTbt: deltaOf('tbt', 250, 180, 'mobile').band,
+         desktopTbt: deltaOf('tbt', 250, 180, 'desktop').band,
+         desktopFcp: deltaOf('fcp', 1700, 1200, 'desktop').band,
+         tabletFcp: deltaOf('fcp', 1700, 1200, 'tablet').band,
+         desktopLcp: deltaOf('lcp', 2400, 1300, 'desktop').band,
+       }
+       console.log(JSON.stringify(out))`,
+    )
+    assert.equal(r.mobileTbt, 'good->warn', 'mobile: 200 ms is the good line')
+    assert.equal(r.desktopTbt, null, 'desktop: 180 and 250 are both past the 150 ms good line')
+    assert.equal(r.desktopFcp, 'warn->bad', 'desktop FCP: good under 0.93 s, poor over 1.6 s')
+    assert.equal(r.tabletFcp, null, "tablet runs in Lighthouse's mobile mode, so mobile targets")
+    assert.equal(r.desktopLcp, null, 'LCP is a Core Web Vital: one target on every device')
+  })
+
+  it('lists both sets of targets in the legend', () => {
+    const dir = project({
+      'sitesweep.config.mjs': config({ site: { origin: 'http://localhost:1' }, pages: { source: 'urls', urls: ['/'] } }),
+      'out/data/audit/mobile__one.json': JSON.stringify({ device: 'mobile', pathname: '/one', findings: [] }),
+    })
+    const html = evaluate(
+      dir,
+      `const { readFileSync } = await import('node:fs')
+       const { buildDashboard } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})
+       const built = buildDashboard({ root: 'out', devices: ['mobile'] })
+       console.log(JSON.stringify(readFileSync(built.file, 'utf8')))`,
+    )
+    assert.match(html, /Targets \(good \/ poor\): LCP 2\.5 \/ 4 s · CLS 0\.1 \/ 0\.25 · INP 200 \/ 500 ms · TTFB 800 \/ 1800 ms · FCP 1\.8 \/ 3 s · TBT 200 \/ 600 ms · Speed Index 3\.4 \/ 5\.8 s · scores 90 \/ 50\./)
+    assert.match(html, /On desktop \(Lighthouse(&apos;|&#39;|')s desktop mode/)
+    assert.match(html, /FCP 0\.9 \/ 1\.6 s · Speed Index 1\.3 \/ 2\.3 s · TBT 150 \/ 350 ms/)
+  })
+})

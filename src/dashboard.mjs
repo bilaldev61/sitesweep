@@ -24,6 +24,11 @@ import defaults from './defaults.mjs'
  * not by accident.
  */
 const TIMINGS = survey.thresholds
+/** Stricter lab targets for devices Lighthouse measured with its desktop preset. */
+const DESKTOP_TIMINGS = survey.desktopThresholds ?? {}
+const DESKTOP_DEVICES = new Set((survey.devices ?? []).filter((d) => d.formFactor === 'desktop').map((d) => d.name))
+/** The good / poor targets a value on `device` is graded against. */
+const targetsFor = (key, device) => (DESKTOP_DEVICES.has(device) && DESKTOP_TIMINGS[key]) || TIMINGS[key]
 
 const CATEGORY_BANDS = survey.categoryBands
 
@@ -175,15 +180,30 @@ const METRIC_LABELS = {
   seo: 'SEO',
 }
 
-const grade = (key, value) => {
+const grade = (key, value, device) => {
   if (value === null || value === undefined) return 'na'
-  const [good, poor] = TIMINGS[key]
+  const [good, poor] = targetsFor(key, device)
   return value <= good ? 'good' : value <= poor ? 'warn' : 'bad'
 }
 
 const scoreGrade = (value) => {
   if (value === null || value === undefined) return 'na'
   return value >= CATEGORY_BANDS[0] ? 'good' : value >= CATEGORY_BANDS[1] ? 'warn' : 'bad'
+}
+
+/** The colour targets in words, for the "How to read" legend - built from the config, so it cannot drift. */
+function targetsText() {
+  const secs = (ms) => `${Number((ms / 1000).toFixed(1))}`
+  const pair = (key, [good, poor]) => (key === 'cls' ? `${good} / ${poor}` : ['inp', 'ttfb', 'tbt'].includes(key) ? `${good} / ${poor} ms` : `${secs(good)} / ${secs(poor)} s`)
+  const names = { lcp: 'LCP', cls: 'CLS', inp: 'INP', ttfb: 'TTFB', fcp: 'FCP', tbt: 'TBT', si: 'Speed Index' }
+  const order = ['lcp', 'cls', 'inp', 'ttfb', 'fcp', 'tbt', 'si'].filter((key) => TIMINGS[key])
+  const main = order.map((key) => `${names[key]} ${pair(key, TIMINGS[key])}`).join(' · ')
+  const desktop = Object.keys(DESKTOP_TIMINGS).filter((key) => names[key])
+  const devices = [...DESKTOP_DEVICES]
+  const extra = desktop.length && devices.length
+    ? ` On ${devices.join(', ')} (Lighthouse's desktop mode, which grades lab numbers more strictly): ${desktop.map((key) => `${names[key]} ${pair(key, DESKTOP_TIMINGS[key])}`).join(' · ')}.`
+    : ''
+  return `Targets (good / poor): ${main} · scores ${CATEGORY_BANDS[0]} / ${CATEGORY_BANDS[1]}.${extra}`
 }
 
 /**
@@ -199,7 +219,7 @@ function riskOf(row) {
   const add = (g) => {
     risk += g === 'bad' ? 2 : g === 'warn' ? 1 : 0
   }
-  for (const key of ['lcp', 'fcp', 'tbt', 'si', 'inp', 'ttfb']) add(grade(key, row[key]))
+  for (const key of ['lcp', 'fcp', 'tbt', 'si', 'inp', 'ttfb']) add(grade(key, row[key], row.device))
   // Both CLS figures are graded on the same scale: the lab one from Lighthouse, the journey one
   // from the scroll-and-click pass. A page can fail one and pass the other, and that split is the
   // most useful thing on this dashboard.
@@ -533,7 +553,7 @@ function deltaOf(key, now, before, device) {
   const better = LOWER_IS_BETTER.has(key) ? diff < 0 : diff > 0
   // `clsLab` and `cls` share the CLS scale; the timing keys are their own.
   const scale = key === 'clsLab' ? 'cls' : key
-  const bandOf = (value) => (SCORE_KEYS.has(key) ? scoreGrade(value) : grade(scale, value))
+  const bandOf = (value) => (SCORE_KEYS.has(key) ? scoreGrade(value) : grade(scale, value, device))
   const beforeBand = bandOf(before)
   const afterBand = bandOf(now)
   return {
@@ -830,6 +850,8 @@ function buildDashboard({ root, devices, meta = {}, baselineDir = null }) {
     baseURL: meta.baseURL ?? String(survey.site.origin || survey.site.previewOrigin),
     devices,
     thresholds: TIMINGS,
+    desktopThresholds: DESKTOP_TIMINGS,
+    desktopDevices: [...DESKTOP_DEVICES],
     noise: Object.fromEntries(devices.map((device) => [device, noiseFor(device)])),
     // The client renders the per-row delta cells, so it needs the same join order and the same words for
     // them as the summary table above. Repeating the list inside the inline script gives you two lists
@@ -940,7 +962,7 @@ function buildResults({ payload, all, meta }) {
     finishedAt: payload.finishedAt,
     durationMs: payload.durationMs,
     run: meta ?? {},
-    thresholds: { timings: TIMINGS, categoryBands: CATEGORY_BANDS },
+    thresholds: { timings: TIMINGS, desktop: DESKTOP_TIMINGS, desktopDevices: [...DESKTOP_DEVICES], categoryBands: CATEGORY_BANDS },
     // The measured spread of the same page between runs of the same code, as [p75, p95]. A reader
     // comparing two of these files should not treat a delta inside p75 as a change.
     noise: payload.noise,
@@ -1366,7 +1388,7 @@ function render(payload) {
     <p>Neither is CrUX field data from real visitors. That comes from Google Search Console once the site is live.</p>
     <h3>Colours</h3>
     <div class="legend-row"><span class="st good">&#10003; Good</span><span class="st warn">&#9650; Needs improvement</span><span class="st bad">&#10005; Poor</span><span class="st na">&ndash; Not measured</span></div>
-    <p class="small muted">Targets (good / poor): LCP 2.5 / 4 s · CLS 0.1 / 0.25 · INP 200 / 500 ms · TTFB 800 / 1800 ms · FCP 1.8 / 3 s · TBT 200 / 600 ms · Speed Index 3.4 / 5.8 s · scores 90 / 50.</p>
+    <p class="small muted">${esc(targetsText())}</p>
     <h3>Why columns (attribution)</h3>
     <p>"Why the layout moved" comes from the collector watching the page while the journey ran: it notes every image that loaded, webfont that applied, block of nodes that was inserted and scroll sample, then attaches the most likely one to each shift. "Slowest interaction" names what the Long Animation Frames recorded. Both are evidence ranked by cause, not measurements.</p>
     <h3>Chrome traces</h3>
@@ -1381,6 +1403,8 @@ function render(payload) {
 <script>
 const DATA = ${JSON.stringify(payload).replace(/</g, '\\u003c')};
 const TH = DATA.thresholds;
+const TH_DESKTOP = DATA.desktopThresholds || {};
+const DESKTOP_DEVICES = DATA.desktopDevices || [];
 const ROWS = DATA.rows;
 ROWS.forEach(function (r, i) { r._i = i; });
 const PAGE_TOTAL = DATA.summary.pages;
@@ -1401,10 +1425,11 @@ const LABEL = { lcp: 'LCP', clsLab: 'CLS lab', cls: 'CLS scroll', inp: 'INP', tt
 const CWV_KEYS = ['lcp', 'clsLab', 'cls', 'inp', 'ttfb'];
 
 function isNum(v) { return typeof v === 'number' && !Number.isNaN(v); }
-function grade(key, v) {
+function grade(key, v, device) {
   if (!isNum(v)) return 'na';
   if (SCORE_KEYS.indexOf(key) >= 0) return v >= 90 ? 'good' : v >= 50 ? 'warn' : 'bad';
-  const t = TH[TH_OF[key]];
+  // A desktop-preset device is graded on Lighthouse's stricter desktop lab targets where there are some.
+  const t = (DESKTOP_DEVICES.indexOf(device) >= 0 && TH_DESKTOP[TH_OF[key]]) || TH[TH_OF[key]];
   if (!t) return 'na';
   return v <= t[0] ? 'good' : v <= t[1] ? 'warn' : 'bad';
 }
@@ -1417,7 +1442,7 @@ function fmt(key, v) {
 }
 function chip(band) { return '<span class="st ' + band + '"><span aria-hidden="true">' + BAND[band].icon + '</span>' + BAND[band].word + '</span>'; }
 function val(key, v, row) {
-  const g = grade(key, v);
+  const g = grade(key, v, row && row.device);
   const lab = ['lcp', 'clsLab', 'fcp', 'tbt', 'si'].indexOf(key) >= 0 && row && row.emulationLabel ? ' - ' + row.emulationLabel : '';
   return '<span class="v ' + g + '" title="' + esc(BAND[g].word + lab) + '">' + fmt(key, v) + '</span>';
 }
@@ -1433,7 +1458,7 @@ function avg(values) {
 function rowsFor(device) { return device ? ROWS.filter(function (r) { return r.device === device; }) : ROWS; }
 function countBands(rows, key) {
   const c = { good: 0, warn: 0, bad: 0, na: 0 };
-  rows.forEach(function (r) { c[grade(key, r[key])] += 1; });
+  rows.forEach(function (r) { c[grade(key, r[key], r.device)] += 1; });
   return c;
 }
 function segbar(c, total) {
@@ -1473,8 +1498,8 @@ const PHASE_TEXT = {
 const GROUP_TITLES = { cwv: 'Core Web Vitals', checks: 'Accessibility, SEO and best-practice checks', speed: 'Speed opportunities (Lighthouse estimates)' };
 function buildIssues() {
   const list = [];
-  const bad = function (key) { return function (r) { const g = grade(key, r[key]); return g === 'warn' || g === 'bad'; }; };
-  const sevOf = function (rows, key) { return rows.some(function (r) { return grade(key, r[key]) === 'bad'; }) ? 'bad' : 'warn'; };
+  const bad = function (key) { return function (r) { const g = grade(key, r[key], r.device); return g === 'warn' || g === 'bad'; }; };
+  const sevOf = function (rows, key) { return rows.some(function (r) { return grade(key, r[key], r.device) === 'bad'; }) ? 'bad' : 'warn'; };
 
   const lcp = ROWS.filter(bad('lcp'));
   if (lcp.length) list.push({ group: 'cwv', sev: sevOf(lcp, 'lcp'), key: 'lcp', rows: lcp,
@@ -1605,7 +1630,7 @@ function drawOverview() {
   $('ov-kpis').innerHTML = KPIS.map(function (k) {
     const c = countBands(rows, k.key);
     const v = p75(rows.map(function (r) { return r[k.key]; }));
-    const g = grade(k.key, v);
+    const g = grade(k.key, v, ovDevice);
     const measured = rows.length - c.na;
     return '<article class="card"><div class="kpi-top"><div><div class="kpi-name">' + k.name + '</div><div class="kpi-long">' + k.long + '</div></div>' +
       '<span class="kpi-src">' + k.src + '</span></div>' +
@@ -1705,7 +1730,7 @@ const COLS = [
   { key: 'perf', label: 'Perf' }, { key: 'a11y', label: 'A11y' }, { key: 'bp', label: 'BP' }, { key: 'seo', label: 'SEO' },
 ].concat(HAS_BASELINE ? [{ key: 'deltaMoves', label: 'Change', title: 'How many measurements on the page really changed vs the baseline (more than the normal wobble)' }] : []);
 let sortKey = 'risk', sortDir = -1, pageOrder = [];
-function failsCwv(r) { return CWV_KEYS.some(function (k) { const g = grade(k, r[k]); return g === 'warn' || g === 'bad'; }); }
+function failsCwv(r) { return CWV_KEYS.some(function (k) { const g = grade(k, r[k], r.device); return g === 'warn' || g === 'bad'; }); }
 function drawPages() {
   const device = $('f-device').value, type = $('f-type').value, text = $('f-text').value.trim().toLowerCase(), failing = $('f-failing').checked;
   const rows = ROWS.filter(function (r) {
@@ -1771,7 +1796,7 @@ const STAGES = { parsing: 'while the document was still parsing', loading: 'duri
 const LEVEL_WORDS = { same: 'unchanged', noise: 'within noise', possible: 'maybe', signal: 'real change', unknown: 'noise unmeasured' };
 let drawerList = [], drawerAt = -1, lastFocus = null;
 function tile(key, r) {
-  const g = grade(key, r[key]);
+  const g = grade(key, r[key], r.device);
   return '<div class="tile ' + g + '"><span>' + LABEL[key] + '</span><b>' + fmt(key, r[key]) + '</b><div>' + chip(g) + '</div></div>';
 }
 function openDrawer(i, list) {
