@@ -236,4 +236,17 @@ writeFileSync(
 console.log(`baseline: ${path.relative(PROJECT, TARGET)} (${sizeMb} MB, ${rows.length} rows over ${pages.size} pages)`)
 console.log(`  checks: ${backfilled} rows backfilled from reports/, ${alreadyHad} already carried them${missingReport ? `, ${missingReport} had no report on disk` : ''}`)
 if (backfilled) console.log('  note:   the backfilled field is the same rule the collector now applies, so the two are comparable')
-console.log(`  next:   sitesweep --all   # ~45 min, and the dashboard gains a comparison against this baseline`)
+// The run to compare is the same kind of run that was pinned - same devices, same --limit - or most of
+// it would be "new page" / "left out" instead of a comparison. Its time is what the pinned run took.
+const configured = (survey.devices ?? []).map((device) => device.name)
+const pinnedDevices = Array.isArray(run.devices) && run.devices.length ? run.devices : configured.slice(0, 1)
+const deviceFlags =
+  pinnedDevices.length === configured.length && configured.length > 1
+    ? ['--all']
+    : pinnedDevices.length === 1 && pinnedDevices[0] === configured[0]
+      ? []
+      : pinnedDevices.map((device) => `--${device}`)
+const again = ['npx sitesweep', ...deviceFlags, ...(run.limit ? [`--limit=${run.limit}`] : [])].join(' ')
+const minutes = run.durationMs ? Math.max(1, Math.round(run.durationMs / 60000)) : null
+console.log(`  next:   change your code, then run ${again}${minutes ? `   (about ${minutes} min, like the pinned run)` : ''}`)
+console.log('          the dashboard\'s Compare tab will then show what really changed against this baseline')

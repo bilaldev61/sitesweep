@@ -108,3 +108,27 @@ describe('commands with nothing measured yet', () => {
     assert.match(result.stderr, /run `sitesweep` first/)
   })
 })
+
+describe('sitesweep baseline', () => {
+  const pinned = (run) =>
+    cli(
+      project({
+        'sitesweep.config.mjs': config({ site: { origin: ORIGIN } }),
+        'sitesweep-results/run.json': JSON.stringify(run),
+        'sitesweep-results/data/vitals/desktop__a.json': JSON.stringify({ device: 'desktop', pathname: '/a', vitals: { lcp: 1000 } }),
+        'sitesweep-results/data/audit/desktop__a.json': JSON.stringify({ device: 'desktop', pathname: '/a', findings: [], checks: [] }),
+      }),
+      ['baseline'],
+    )
+
+  it('suggests the same kind of run that was pinned, with its time', () => {
+    const result = pinned({ devices: ['desktop'], limit: 5, durationMs: 4 * 60000 })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /then run npx sitesweep --desktop --limit=5 {3}\(about 4 min, like the pinned run\)/)
+  })
+
+  it('says --all only when every device was measured', () => {
+    const result = pinned({ devices: ['mobile', 'tablet', 'desktop'], durationMs: 45 * 60000 })
+    assert.match(result.stdout, /then run npx sitesweep --all {3}\(about 45 min/)
+  })
+})
