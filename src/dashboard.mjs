@@ -633,14 +633,17 @@ function compareRuns(allBaselineRows, rows, meta) {
     }
   })
 
-  // Checks are compared by the page set, which is the unit a fix is scheduled in.
+  // Checks are compared by the page set, which is the unit a fix is scheduled in - and only over the
+  // pages both runs measured. A run of 15 pages against a baseline of 3 would otherwise report every
+  // failure on the 12 new pages as the problem spreading, when nobody had looked there before.
+  const matchedBefore = matched.map((row) => byKey.get(`${row.device}|${row.pathname}`))
   const pagesOf = (rowList, key) => new Set(rowList.flatMap((row) => (row.checkIds?.includes(key) ? [row.pathname] : [])))
-  const allKeys = [...new Set([...rows.flatMap((r) => r.checkIds), ...baselineRows.flatMap((r) => r.checkIds)])]
-  const titleOf = new Map([...rows, ...baselineRows].flatMap((row) => row.checks.map((c) => [c.key, c])))
+  const allKeys = [...new Set([...matched.flatMap((r) => r.checkIds), ...matchedBefore.flatMap((r) => r.checkIds)])]
+  const titleOf = new Map([...matched, ...matchedBefore].flatMap((row) => row.checks.map((c) => [c.key, c])))
   const checks = allKeys
     .map((key) => {
-      const before = pagesOf(baselineRows, key).size
-      const after = pagesOf(rows, key).size
+      const before = pagesOf(matchedBefore, key).size
+      const after = pagesOf(matched, key).size
       return {
         key,
         category: key.split('|')[0],
@@ -653,8 +656,8 @@ function compareRuns(allBaselineRows, rows, meta) {
     })
     .sort((a, b) => b.before - a.before || b.after - a.after || a.id.localeCompare(b.id))
 
-  const aged = rows.filter((row) => row.checksAged).length
-  const baselineAged = baselineRows.filter((row) => row.checksAged).length
+  const aged = matched.filter((row) => row.checksAged).length
+  const baselineAged = matchedBefore.filter((row) => row.checksAged).length
 
   return {
     capturedAt: meta?.capturedAt ?? null,
@@ -669,6 +672,7 @@ function compareRuns(allBaselineRows, rows, meta) {
     // Only counted when both sides recorded checks, or a comparison of two runs that predate the field
     // would print "nothing failed" for the whole site.
     checksComparable: !aged && !baselineAged,
+    checkPages: new Set(matched.map((row) => row.pathname)).size,
     rowsWithoutCheckData: aged,
     baselineRowsWithoutCheckData: baselineAged,
     pagesAdded: [...currentKeys].filter((key) => !byKey.has(key)).map((key) => ({ device: key.split('|')[0], pathname: key.split('|')[1] })),
@@ -734,11 +738,12 @@ function summaryLines(payload) {
   if (!c.checksComparable) {
     lines.push(`    checks: not comparable - ${c.rowsWithoutCheckData} rows this run and ${c.baselineRowsWithoutCheckData} in the baseline recorded none`)
   } else if (moved.length) {
-    lines.push('    checks that changed (these scores did not move at all between runs of unchanged code):')
+    lines.push(`    checks that changed on the ${c.checkPages} ${c.checkPages === 1 ? 'page' : 'pages'} in both runs (these scores did not move at all between runs of unchanged code):`)
     for (const check of moved) lines.push(`      - ${check.title} [${check.id}] ${check.before} -> ${check.after} pages (${check.status})`)
   } else {
-    lines.push('    checks: every failed check is on the same page count as the baseline')
+    lines.push(`    checks: no change on the ${c.checkPages} ${c.checkPages === 1 ? 'page' : 'pages'} in both runs`)
   }
+  if (c.pagesAdded.length) lines.push(`      (the ${c.pagesAdded.length} new ${c.pagesAdded.length === 1 ? 'page is' : 'pages are'} not compared - the baseline never measured ${c.pagesAdded.length === 1 ? 'it' : 'them'})`)
   if (c.pagesAdded.length || c.pagesRemoved.length) {
     lines.push(`    page set: +${c.pagesAdded.length} new, -${c.pagesRemoved.length} gone (${[...c.pagesAdded, ...c.pagesRemoved].map((p) => `${p.pathname}[${p.device}]`).join(', ')})`)
   }
@@ -1067,7 +1072,8 @@ function render(payload) {
                 ...c.checks.filter((x) => x.status === 'more').map((x) => line(x, 'worse', 'possible')),
                 ...c.checks.filter((x) => x.status === 'new').map((x) => line(x, 'new failure', 'possible')),
               ].join('')
-              return items ? `<ul class="plain">${items}</ul>` : `<p class="muted">Every failed check is on the same page count as the baseline. a11y, bp and seo scores moved by zero between runs of unchanged code, so this line is not noise.</p>`
+              const scope = `<p class="muted small">Counted on the ${c.checkPages} ${c.checkPages === 1 ? 'page' : 'pages'} in both runs${c.pagesAdded.length ? ` - the ${c.pagesAdded.length} new ${c.pagesAdded.length === 1 ? 'page is' : 'pages are'} not compared, the baseline never measured ${c.pagesAdded.length === 1 ? 'it' : 'them'}` : ''}.</p>`
+              return (items ? `<ul class="plain">${items}</ul>` : `<p class="muted">No change. Every failed check is on the same pages as in the baseline. a11y, bp and seo scores moved by zero between runs of unchanged code, so a change here is never noise.</p>`) + scope
             })()
           : `<p class="muted">The failed-check comparison is unavailable: ${c.rowsWithoutCheckData} of ${c.rowsTotal} rows in this run and ${c.baselineRowsWithoutCheckData} baseline rows carry no <code>checks</code> field. Re-run the survey to collect them.</p>`
         const pageList = (list) => (list.length ? list.map((p) => `<code>${esc(p.pathname)}</code> <span class="chip">${esc(p.device)}</span>`).join(' ') : '<span class="muted">none</span>')

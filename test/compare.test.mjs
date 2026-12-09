@@ -193,3 +193,24 @@ describe('speed suggestions in the dashboard', () => {
     assert.equal(total, 5)
   })
 })
+
+describe('failed checks against a smaller baseline', () => {
+  // The baseline measured 2 pages; this run measured those 2 and 3 more. Every page lacks a meta
+  // description, and /a newly fails contrast. Only the 2 shared pages may be compared.
+  const meta = { key: 'seo|meta-description', id: 'meta-description', title: 'No meta description' }
+  const contrast = { key: 'accessibility|color-contrast', id: 'color-contrast', title: 'Low contrast' }
+  const row = (pathname, checks) => ({ device: 'mobile', pathname, checks, checkIds: checks.map((c) => c.key) })
+  const baseline = [row('/a', [meta]), row('/b', [meta])]
+  const rerun = [row('/a', [meta, contrast]), row('/b', [meta]), row('/c', [meta, contrast]), row('/d', [meta]), row('/e', [meta])]
+
+  it('counts only pages both runs measured, so new pages are not read as the problem spreading', () => {
+    const c = inBStore(
+      `const c = compareRuns(${JSON.stringify(baseline)}, ${JSON.stringify(rerun)}, { devices: ['mobile'] })
+       console.log(JSON.stringify({ checkPages: c.checkPages, checks: c.checks.map((x) => [x.id, x.before, x.after, x.status]), added: c.pagesAdded.length }))`,
+    )
+    assert.equal(c.checkPages, 2)
+    assert.equal(c.added, 3)
+    assert.deepEqual(c.checks.find((x) => x[0] === 'meta-description'), ['meta-description', 2, 2, 'same'], 'not 2 -> 5')
+    assert.deepEqual(c.checks.find((x) => x[0] === 'color-contrast'), ['color-contrast', 0, 1, 'new'], 'only /a counts, not /c')
+  })
+})
