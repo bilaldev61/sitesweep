@@ -68,6 +68,16 @@ describe('sitesweep init', () => {
     assert.equal(readFileSync(path.join(dir, '.gitignore'), 'utf8'), '# sitesweep output\nsitesweep-results/\nsitesweep-baseline/\n')
   })
 
+  it('says Enter accepts a suggestion, and suggests the built site for a Vite project', () => {
+    const dir = project({ 'package.json': JSON.stringify({ name: 'shop', devDependencies: { vite: '^6' } }) })
+    const result = cli(dir, ['init'], answers('', 'a', '', '/', ''))
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /press Enter to accept it/)
+    assert.match(result.stdout, /not a dev server/)
+    assert.match(result.stdout, /npm run build && npm run preview, then use http:\/\/localhost:4173/)
+    assert.match(readFileSync(path.join(dir, 'sitesweep.config.mjs'), 'utf8'), /origin: "http:\/\/localhost:4173"/)
+  })
+
   it('writes a config sitesweep can load', () => {
     const dir = project()
     cli(dir, ['init'], answers('Loadable', 'a', ORIGIN, '/', ''))

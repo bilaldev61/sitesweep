@@ -41,7 +41,8 @@ const isUrl = (value) => /^https?:\/\/[^\s]+$/i.test(value)
 const trimSlash = (value) => value.replace(/\/+$/, '')
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
-console.log('sitesweep init - four questions, then a config you can edit.\n')
+console.log('sitesweep init - four questions, then a config you can edit.')
+console.log('A suggested answer is shown in brackets: press Enter to accept it, or type your own.\n')
 
 const site = await ask('1. Name of the site, as the dashboard should show it', folderName)
 
@@ -51,13 +52,20 @@ console.log('   b) a command builds and serves it, and sitesweep should run that
 let mode = (await ask('   a or b', 'a')).toLowerCase()
 if (mode !== 'b') mode = 'a'
 
+// The usual address of a project's built site, so the suggestion is the one to measure. A dev server
+// (Vite's 5173, `next dev`) serves unbundled, unminified code and is far slower than what visitors get.
+const deps = { ...pkg?.dependencies, ...pkg?.devDependencies }
+const builtSite = deps.vite ? { url: 'http://localhost:4173', how: 'npm run build && npm run preview' } : deps.next ? { url: 'http://localhost:3000', how: 'npm run build && npm start' } : null
+
 let origin = null
 let preview = null
 let previewOrigin = null
 if (mode === 'a') {
   origin = ''
+  console.log('   Measure the built site, not a dev server: dev mode is much slower than what visitors get.')
+  if (builtSite) console.log(`   For this project: ${builtSite.how}, then use ${builtSite.url}`)
   while (!isUrl(origin)) {
-    origin = await ask('   URL of the running site', 'http://localhost:8080')
+    origin = await ask('   URL of the running site', builtSite?.url ?? 'http://localhost:8080')
     if (!isUrl(origin)) console.log('   That is not a URL - it should start with http:// or https://')
   }
   origin = trimSlash(origin)
