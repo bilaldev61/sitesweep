@@ -22,10 +22,13 @@ if (existsSync(target) && !force) {
   process.exit(1)
 }
 
-const rl = createInterface({ input: process.stdin, terminal: process.stdin.isTTY })
+// In a terminal, readline needs `output` to echo what is typed - without it the answers are read
+// but never shown. The question goes through setPrompt so a backspace redraws it, not a bare "> ".
+const rl = createInterface({ input: process.stdin, output: process.stdout, terminal: process.stdin.isTTY })
 const lines = rl[Symbol.asyncIterator]()
 async function ask(question, fallback = '') {
-  process.stdout.write(fallback ? `${question} (${fallback}): ` : `${question}: `)
+  rl.setPrompt(fallback ? `${question} (${fallback}): ` : `${question}: `)
+  rl.prompt()
   const { value, done } = await lines.next()
   if (!process.stdin.isTTY) process.stdout.write(`${value ?? ''}\n`)
   const answer = done ? '' : String(value).trim()
