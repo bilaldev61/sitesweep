@@ -214,3 +214,19 @@ describe('failed checks against a smaller baseline', () => {
     assert.deepEqual(c.checks.find((x) => x[0] === 'color-contrast'), ['color-contrast', 0, 1, 'new'], 'only /a counts, not /c')
   })
 })
+
+describe('Google colour lines crossed', () => {
+  const row = (pathname, perf) => ({ device: 'mobile', pathname, checkIds: [], checks: [], perf })
+  it('says which lines were crossed, not just how many', () => {
+    const c = inBStore(
+      `const { summaryLines } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})
+       const c = compareRuns(${JSON.stringify([row('/a', 85), row('/b', 80), row('/c', 40)])}, ${JSON.stringify([row('/a', 95), row('/b', 92), row('/c', 60)])}, { devices: ['mobile'] })
+       const perf = c.metrics.find((m) => m.key === 'perf')
+       const lines = summaryLines({ summary: { checks: [], checksAgedRows: 0, rows: 3, comparison: c }, rows: [] })
+       console.log(JSON.stringify({ flips: perf.bandFlips, moves: perf.bandMoves, line: lines.find((l) => l.includes('Perf')) ?? lines.join('|') }))`,
+    )
+    assert.equal(c.flips, 3)
+    assert.deepEqual(c.moves, { 'warn->good': 2, 'bad->warn': 1 })
+    assert.match(c.line, /3 crossed a Google colour line \(needs work -> good x2, poor -> needs work\)/)
+  })
+})

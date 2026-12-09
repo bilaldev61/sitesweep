@@ -625,6 +625,9 @@ function compareRuns(allBaselineRows, rows, meta) {
       same: count((d) => d.dir === 'same'),
       unmeasured: count((d) => d.level === 'unknown'),
       bandFlips: count((d) => d.band),
+      // Which colour lines were crossed, e.g. { 'warn->good': 10, 'bad->warn': 2 }, so the table can say
+      // "needs work -> good x10" instead of a bare count.
+      bandMoves: list.reduce((moves, d) => (d.band ? { ...moves, [d.band]: (moves[d.band] ?? 0) + 1 } : moves), {}),
       // The largest real move either way, so the headline can name a page instead of a count.
       best: best ? { device: matched.find((r) => r.baseline?.[key] === best)?.device, pathname: matched.find((r) => r.baseline?.[key] === best)?.pathname, from: best.from, to: best.to } : null,
       worst: worst ? { device: matched.find((r) => r.baseline?.[key] === worst)?.device, pathname: matched.find((r) => r.baseline?.[key] === worst)?.pathname, from: worst.from, to: worst.to } : null,
@@ -689,6 +692,14 @@ function compareRuns(allBaselineRows, rows, meta) {
  * Shared by `survey.mjs` and the re-render entry point at the bottom of this file, so adding a
  * column cannot leave one of the two describing the dashboard differently from the other.
  */
+/** Google's band names in plain words, for the band-change lists. */
+const BAND_WORDS = { good: 'good', warn: 'needs work', bad: 'poor', na: 'no number' }
+const bandMoveText = (moves) =>
+  Object.entries(moves ?? {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([move, n]) => `${move.split('->').map((g) => BAND_WORDS[g] ?? g).join(' -> ')}${n > 1 ? ` x${n}` : ''}`)
+    .join(', ')
+
 function summaryLines(payload) {
   const s = payload.summary
   const lines = []
@@ -729,7 +740,7 @@ function summaryLines(payload) {
     } else if (!m.better && !m.worse) {
       lines.push(`    ${label} no real change (${rest}, of ${m.rows} rows)`)
     } else {
-      lines.push(`    ${label} ${m.better} better / ${m.worse} worse${rest ? `, ${rest}` : ''}, of ${m.rows} rows; ${m.bandFlips} band change(s)`)
+      lines.push(`    ${label} ${m.better} better / ${m.worse} worse${rest ? `, ${rest}` : ''}, of ${m.rows} rows; ${m.bandFlips ? `${m.bandFlips} crossed a Google colour line (${bandMoveText(m.bandMoves)})` : 'no Google colour line crossed'}`)
     }
     if (m.worst) lines.push(`      biggest real regression: ${m.worst.pathname} [${m.worst.device}] ${m.worst.from} -> ${m.worst.to}`)
     if (m.best) lines.push(`      biggest real fix:        ${m.best.pathname} [${m.best.device}] ${m.best.from} -> ${m.best.to}`)
@@ -1040,6 +1051,13 @@ function render(payload) {
           <p><b>Never counted, whatever the floors say</b> (${USER_SET_MIN ? 'minimums partly set in the config' : 'sitesweep defaults - change them with <code>noise: { minChange: { lcp: 20 } }</code>'}): ${minChangeText()}.</p>
           <p><b>Better / Worse</b> count only real changes, past the p95 floor. <b>Maybe</b> is a move between the p75 and p95 floors - run again before believing it. <b>Within noise</b> moved, but no more than unchanged code does.</p>
         </details>`
+        // Colour and word together, so the change reads without telling green from orange.
+        const chipOf = (g) => `<span class="st ${g === 'na' ? '' : esc(g)}">${esc(BAND_WORDS[g] ?? g)}</span>`
+        const bandMoveHtml = (moves) =>
+          Object.entries(moves ?? {})
+            .sort((a, b) => b[1] - a[1])
+            .map(([move, n]) => `<div class="band-move">${move.split('->').map(chipOf).join(' &rarr; ')}${n > 1 ? ` <span class="muted">&times;${n}</span>` : ''}</div>`)
+            .join('')
         const largest = (m) => {
           if (m.best || m.worst) {
             return [m.best ? `best ${esc(m.best.pathname)} [${esc(m.best.device)}] ${fmtValue(m.key, m.best.from)} &rarr; ${fmtValue(m.key, m.best.to)}` : '', m.worst ? `worst ${esc(m.worst.pathname)} [${esc(m.worst.device)}] ${fmtValue(m.key, m.worst.from)} &rarr; ${fmtValue(m.key, m.worst.to)}` : '']
@@ -1049,7 +1067,7 @@ function render(payload) {
           if (!m.rows) return '<span class="muted">no numbers to compare</span>'
           return `<span class="muted">${m.same === m.rows ? 'no change' : 'no real change'}</span>`
         }
-        const table = `<div class="tablewrap"><table class="cmp"><thead><tr><th>Metric</th><th class="r">Rows</th><th class="r">Better</th><th class="r">Worse</th><th class="r">Maybe</th><th class="r">Within noise</th><th class="r">Band flips</th><th>Largest real move</th></tr></thead><tbody>${c.metrics
+        const table = `<div class="tablewrap"><table class="cmp"><thead><tr><th>Metric</th><th class="r">Rows</th><th class="r">Better</th><th class="r">Worse</th><th class="r">Maybe</th><th class="r">Within noise</th><th>Google colour line crossed</th><th>Largest real move</th></tr></thead><tbody>${c.metrics
           .map(
             (m) => `<tr>
           <td><b>${esc(m.label)}</b></td>
@@ -1058,7 +1076,7 @@ function render(payload) {
           <td class="r down">${m.worse}</td>
           <td class="r">${m.maybe}</td>
           <td class="r">${m.withinNoise}</td>
-          <td class="r">${m.bandFlips}</td>
+          <td class="small">${m.bandFlips ? `<b>${m.bandFlips}</b>${bandMoveHtml(m.bandMoves)}` : '<span class="muted">0</span>'}</td>
           <td class="small">${largest(m)}${m.unmeasured ? `<span class="muted"> (${m.unmeasured} rows with noise unmeasured)</span>` : ''}</td>
         </tr>`,
           )
@@ -1171,6 +1189,7 @@ function render(payload) {
   .st.good { background: var(--good-bg); color: var(--good); }
   .st.warn { background: var(--warn-bg); color: var(--warn); }
   .st.bad { background: var(--bad-bg); color: var(--bad); }
+  .band-move { margin-top: 3px; white-space: nowrap; }
   .st.na { background: var(--na-bg); color: var(--na); }
   .ic { font-size: 11px; }
   .ic.good { color: var(--good); } .ic.warn { color: var(--warn); } .ic.bad { color: var(--bad); } .ic.na { color: var(--na); }
