@@ -4,6 +4,7 @@ import { launch } from 'chrome-launcher'
 import lighthouse, { desktopConfig } from 'lighthouse'
 import type { DeviceProfile } from '../devices.ts'
 import survey from '../../config.mjs'
+import { stemOf } from './stem.ts'
 
 /**
  * Lighthouse as a library, driven by whichever Chrome the caller names (`chromePath`).
@@ -385,7 +386,7 @@ export async function auditRoutes(opts: {
           })),
       ).sort((a, b) => a.score - b.score || a.category.localeCompare(b.category))
 
-      const file = path.join(outDir, `${profile.name}-${route.pathname.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'root'}.html`)
+      const file = path.join(outDir, `${profile.name}-${stemOf(route.pathname)}.html`)
       // `output` above is an array, so v13 returns one entry per format in the same order:
       // [0] JSON for machine reading, [1] the HTML a human opens. Only the HTML is written;
       // the numbers the assertions need are already taken out of `lhr` above.

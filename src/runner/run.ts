@@ -10,6 +10,7 @@ import { auditRoutes, type AuditTarget, type RouteAudit } from './helpers/audit.
 import { findChrome } from './helpers/chrome.ts'
 import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyOut, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { surveyPages, type PageType, type SurveyPage } from './helpers/sitemap.ts'
+import { stemOf } from './helpers/stem.ts'
 import { RATE_LIMIT_WINDOW_MS, apiBudget, recordApiCalls, waitForApiHeadroom } from './helpers/throttle.ts'
 import { formatTraceSize, startChromeTrace, type CdpSessionLike } from './helpers/trace.ts'
 import { COLLECTOR, attributionLines, finishVitals, formatVitals, installVitalCollector, readCollector, type VitalsSnapshot } from './helpers/vitals.ts'
@@ -70,7 +71,6 @@ const SERVER_TIMEOUT_MS = 300_000
 /** Chromium recovers from this one by design; everything else the app throws is a failed page. */
 const BENIGN_PAGE_ERRORS = /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/
 
-const stemOf = (pathname: string) => pathname.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'root'
 const write = (file: string, payload: unknown) => writeFileSync(file, JSON.stringify(payload, null, 2), 'utf8')
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 

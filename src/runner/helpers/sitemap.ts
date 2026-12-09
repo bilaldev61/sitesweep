@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, statSync } from 'node:fs'
 import { gunzipSync } from 'node:zlib'
 import path from 'node:path'
 import survey, { configSource, projectRoot } from '../../config.mjs'
@@ -49,6 +49,34 @@ const MAX_SITEMAPS = 200
 
 const FETCH_TIMEOUT_MS = 20_000
 
+/**
+ * The most a sitemap may be, before or after unzipping - the sitemap protocol's own limit. A site the
+ * run does not control could otherwise send a few kilobytes that unzip to gigabytes and take the run's
+ * memory with them.
+ */
+export const MAX_SITEMAP_BYTES = 50 * 1024 * 1024
+const tooBig = (source: string) => new Error(`${source} is larger than ${MAX_SITEMAP_BYTES / 1024 / 1024} MB, the most a sitemap may be - not read`)
+
+/** The body of a response, stopped as soon as it passes the limit instead of after it is all in memory. */
+async function readCapped(response: Response, source: string): Promise<Buffer> {
+  if (Number(response.headers.get('content-length')) > MAX_SITEMAP_BYTES) throw tooBig(source)
+  if (!response.body) return Buffer.alloc(0)
+  const chunks: Buffer[] = []
+  let size = 0
+  const reader = response.body.getReader()
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    size += value.byteLength
+    if (size > MAX_SITEMAP_BYTES) {
+      await reader.cancel()
+      throw tooBig(source)
+    }
+    chunks.push(Buffer.from(value))
+  }
+  return Buffer.concat(chunks)
+}
+
 /** Reads a file or a URL; gunzips when the bytes say gzip, whatever the name says. */
 async function readSource(source: string): Promise<string | null> {
   let bytes: Buffer
@@ -58,12 +86,19 @@ async function readSource(source: string): Promise<string | null> {
     })
     if (response.status === 404) return null
     if (!response.ok) throw new Error(`${source} answered HTTP ${response.status}`)
-    bytes = Buffer.from(await response.arrayBuffer())
+    bytes = await readCapped(response, source)
   } else {
     if (!existsSync(source)) return null
+    if (statSync(source).size > MAX_SITEMAP_BYTES) throw tooBig(source)
     bytes = readFileSync(source)
   }
-  return (bytes[0] === 0x1f && bytes[1] === 0x8b ? gunzipSync(bytes) : bytes).toString('utf8')
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return bytes.toString('utf8')
+  try {
+    return gunzipSync(bytes, { maxOutputLength: MAX_SITEMAP_BYTES }).toString('utf8')
+  } catch (error) {
+    if (error instanceof RangeError || (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooBig(source)
+    throw error
+  }
 }
 
 const decodeXml = (value: string) =>
@@ -107,6 +142,23 @@ function childSource(parent: string, loc: string): string {
   return isUrl(loc) ? loc : isUrl(parent) ? new URL(loc, parent).href : path.join(path.dirname(parent), loc)
 }
 
+/** A host without a leading `www.`, so `example.com` and `www.example.com` count as one site. */
+const siteOf = (url: string) => new URL(url).hostname.toLowerCase().replace(/^www\./, '')
+
+/**
+ * Why a child named by a fetched index is not followed, or null to follow it. An index the run fetched
+ * is written by whoever runs that site, and the run reads every child it names from this machine - so
+ * an index that pointed at `http://192.168.1.1/...` or another program on localhost would have the run
+ * send requests there. Only children on the index's own site, over http(s), are followed - the sitemap
+ * protocol asks the same of every index. A local index is the project's own file, so it is trusted.
+ */
+function refusal(parent: string, child: string): string | null {
+  if (!isUrl(parent)) return null
+  if (!isUrl(child)) return 'not an http(s) address - only those are followed from a fetched index'
+  if (siteOf(child) !== siteOf(parent)) return `on another site than ${new URL(parent).hostname} - only the index's own site is followed`
+  return null
+}
+
 /** Every page `<loc>` reachable from the configured sitemap, following sitemap indexes. */
 async function readLocs(): Promise<{ locs: string[]; sitemaps: number; skipped: string[] }> {
   const missing = () =>
@@ -145,7 +197,12 @@ async function readLocs(): Promise<{ locs: string[]; sitemaps: number; skipped: 
         skipped.push(`${source} (nested more than ${MAX_DEPTH} levels deep)`)
         return
       }
-      for (const child of locsIn(xml)) await walk(childSource(source, child), depth + 1)
+      for (const child of locsIn(xml)) {
+        const target = childSource(source, child)
+        const refused = refusal(source, target)
+        if (refused) skipped.push(`${target} (${refused})`)
+        else await walk(target, depth + 1)
+      }
       return
     }
     locs.push(...locsIn(xml))
