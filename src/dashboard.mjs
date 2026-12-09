@@ -1703,7 +1703,7 @@ const COLS = [
   { key: 'inp', label: 'INP', title: ${JSON.stringify('Response to the ' + survey.brand.click + ' - journey, a floor')} },
   { key: 'ttfb', label: 'TTFB', title: 'Server response - journey, this machine' },
   { key: 'perf', label: 'Perf' }, { key: 'a11y', label: 'A11y' }, { key: 'bp', label: 'BP' }, { key: 'seo', label: 'SEO' },
-].concat(HAS_BASELINE ? [{ key: 'deltaMoves', label: 'Change', title: 'Metrics that moved beyond noise vs the baseline' }] : []);
+].concat(HAS_BASELINE ? [{ key: 'deltaMoves', label: 'Change', title: 'How many measurements on the page really changed vs the baseline (more than the normal wobble)' }] : []);
 let sortKey = 'risk', sortDir = -1, pageOrder = [];
 function failsCwv(r) { return CWV_KEYS.some(function (k) { const g = grade(k, r[k]); return g === 'warn' || g === 'bad'; }); }
 function drawPages() {
@@ -1736,7 +1736,11 @@ function drawPages() {
         if (!r.baseline) return '<td class="r muted small">new</td>';
         const worse = (r.deltaMoves || 0) - (r.deltaImproved || 0);
         if (!r.deltaMoves) return '<td class="r muted small">&ndash;</td>';
-        return '<td class="r delta-cell">' + (r.deltaImproved ? '<span class="better">&#9660;' + r.deltaImproved + '</span> ' : '') + (worse ? '<span class="worse">&#9650;' + worse + '</span>' : '') + '</td>';
+        // Words, not arrows: a down arrow reads as "went down", which is good for LCP and bad for Perf.
+        return '<td class="r delta-cell" title="Measurements on this page that really changed vs the baseline - click the row to see which">' +
+          (r.deltaImproved ? '<span class="better">' + r.deltaImproved + ' better</span>' : '') +
+          (r.deltaImproved && worse ? '<br>' : '') +
+          (worse ? '<span class="worse">' + worse + ' worse</span>' : '') + '</td>';
       }
       if (c.key === 'inp' && r.inp == null) return '<td class="r muted small" title="' + esc(r.inpNote || '') + '">' + (r.clicked === false ? 'no click' : 'under ' + r.inpFloor + ' ms floor') + '</td>';
       return '<td class="r">' + val(c.key, r[c.key], r) + '</td>';
