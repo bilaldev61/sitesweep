@@ -121,6 +121,17 @@ lcp     /products/action-4k run 3: 2111 ms - other runs 744, 745
 If a metric has such results on more than a fifth of a device's pages, nothing is left out for it:
 that metric is genuinely unstable on that device, and the output says so.
 
+**How the comparison reads a change.** Against the floors, every change is one of: **better** or
+**worse** (past the p95 floor - a real change), **maybe** (between the p75 and p95 floors - run again
+before believing it), or **within noise**. Some changes never count, whatever was measured: 50 ms or
+less on any timing, 0.01 or less on CLS, 2 points or less on Perf. A short `sitesweep noise` can find a
+metric that did not move at all, and without this minimum a CLS of 0.0004 would read as a regression.
+A11y, BP and SEO have no minimum - those scores do not wobble, so a one-point move means a check changed.
+
+The baseline is one run, so pin a typical one: if that run had a slow moment, every comparison
+against it shows a change that is not there. Run twice and pin the second, with the same apps open and
+the charger in as for the runs you will compare it with.
+
 ## Config
 
 A config only needs what is particular to your site; everything else has a default. This one is

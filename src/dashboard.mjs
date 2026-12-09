@@ -125,6 +125,17 @@ const EVENT_FLOOR_MS = Number(survey.collector.eventFloorMs)
 const LOWER_IS_BETTER = new Set(['lcp', 'fcp', 'tbt', 'si', 'inp', 'ttfb', 'cls', 'clsLab'])
 const SCORE_KEYS = new Set(['perf', 'a11y', 'bp', 'seo'])
 
+/**
+ * The smallest change that can count, whatever the noise floors say. A metric that did not move in a
+ * short `sitesweep noise` gets a floor of 0, and against a 0 floor a CLS of 0.0004 or a 1 ms TTFB would
+ * read as a real change. A11y, BP and SEO have none on purpose: those scores do not wobble between runs
+ * of unchanged code, so a one-point move means a check really changed.
+ */
+const MIN_CHANGE = { lcp: 50, fcp: 50, si: 50, tbt: 50, ttfb: 50, inp: 50, cls: 0.01, clsLab: 0.01, perf: 2 }
+
+/** A change that counts: past the p95 floor, or on a metric with no floor to judge it by. */
+const isReal = (delta) => Boolean(delta) && delta.dir !== 'same' && (delta.level === 'signal' || delta.level === 'unknown')
+
 const METRIC_LABELS = {
   lcp: 'LCP lab',
   fcp: 'FCP',
@@ -472,14 +483,17 @@ function summariseChecks(rows, pageTotal) {
  *
  * A raw delta is not a finding: measured on this machine, the lab CLS of one unchanged page moved by
  * 0.196 between runs, and 50 of 441 same-code comparisons changed Google band. So every delta carries
- * how sure the tool is - `noise` (inside the measured p75), `possible`, `signal` (past the p95) - or
- * `unknown` where the noise was never measured, which is every journey number.
+ * how sure the tool is - `noise` (inside the p75 floor), `possible` (the dashboard's "maybe"), `signal`
+ * (past the p95) - or `unknown` where there is no floor at all. Neither floor is ever below MIN_CHANGE.
  */
 function deltaOf(key, now, before, device) {
   if (typeof now !== 'number' || typeof before !== 'number') return null
   const round = (value) => (Math.abs(value) < 1 ? Number(value.toFixed(4)) : Math.round(value))
   const diff = round(now - before)
-  const band = noiseFor(device).floors[key]
+  const measured = noiseFor(device).floors[key]
+  const least = MIN_CHANGE[key]
+  // The floor never drops below the smallest change that can count.
+  const band = least === undefined ? measured : measured ? [Math.max(measured[0], least), Math.max(measured[1], least)] : [least, least]
   if (diff === 0) return { key, from: round(before), to: round(now), diff: 0, dir: 'same', level: 'same', band: null }
   const spread = Math.abs(diff)
   let level
@@ -550,10 +564,10 @@ function compareRuns(allBaselineRows, rows, meta) {
     const d = {}
     for (const key of COMPARE_KEYS) d[key] = deltaOf(key, row[key], before[key], row.device)
     row.baseline = d
-    // A sortable "did anything actually move" number: deltas inside the measured noise of unchanged
-    // code are not progress, so they do not count here.
-    row.deltaMoves = Object.values(d).filter((x) => x && x.dir !== 'same' && x.level !== 'noise').length
-    row.deltaImproved = Object.values(d).filter((x) => x && x.dir === 'improved' && x.level !== 'noise').length
+    // A sortable "did anything actually move" number: only real changes count here, the same rule as
+    // the Better / Worse columns - noise and the "maybe" band between the floors are not progress.
+    row.deltaMoves = Object.values(d).filter(isReal).length
+    row.deltaImproved = Object.values(d).filter((x) => isReal(x) && x.dir === 'improved').length
     row.checksAdded = row.checkIds.filter((id) => !before.checkIds.includes(id))
     row.checksRemoved = before.checkIds.filter((id) => !row.checkIds.includes(id))
     matched.push(row)
@@ -562,23 +576,24 @@ function compareRuns(allBaselineRows, rows, meta) {
   const metrics = COMPARE_KEYS.map((key) => {
     const list = matched.map((row) => row.baseline?.[key]).filter(Boolean)
     const count = (test) => list.filter(test).length
-    const moved = list.filter((d) => d.dir !== 'same' && d.level !== 'noise')
-    const worst = [...list]
+    const moved = list.filter(isReal)
+    // Only real changes are named: the biggest wobble inside the noise is not a regression or a fix.
+    const worst = moved
       .filter((d) => d.dir === 'regressed')
       .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0]
-    const best = [...list]
+    const best = moved
       .filter((d) => d.dir === 'improved')
       .sort((a, b) => Math.abs(b.diff) - Math.abs(a.diff))[0]
     return {
       key,
       label: METRIC_LABELS[key],
       rows: list.length,
-      improved: count((d) => d.dir === 'improved'),
-      regressed: count((d) => d.dir === 'regressed'),
-      same: count((d) => d.dir === 'same'),
+      // Real changes only. The two counts below them hold what moved without counting.
+      better: count((d) => isReal(d) && d.dir === 'improved'),
+      worse: count((d) => isReal(d) && d.dir === 'regressed'),
+      maybe: count((d) => d.level === 'possible'),
       withinNoise: count((d) => d.level === 'noise' && d.dir !== 'same'),
-      signal: count((d) => d.level === 'signal'),
-      possible: count((d) => d.level === 'possible'),
+      same: count((d) => d.dir === 'same'),
       unmeasured: count((d) => d.level === 'unknown'),
       bandFlips: count((d) => d.band),
       // The largest real move either way, so the headline can name a page instead of a count.
@@ -670,16 +685,21 @@ function summaryLines(payload) {
   lines.push(`  change vs the baseline captured ${c.capturedAt} (${c.rowsMatched} of ${c.rowsTotal} rows matched):`)
   if (c.scope?.baselineRowsLeftOut) lines.push(`    scope: ${scopeText(c.scope)}`)
   for (const m of c.metrics) {
-    if (!m.improved && !m.regressed) {
-      lines.push(`    ${m.label.padEnd(13)} identical on all ${m.rows} comparable rows`)
-      continue
+    const label = m.label.padEnd(13)
+    const rest = [m.maybe ? `${m.maybe} maybe` : '', m.withinNoise ? `${m.withinNoise} within noise` : '', m.same ? `${m.same} identical` : '']
+      .filter(Boolean)
+      .join(', ')
+    if (!m.rows) {
+      lines.push(`    ${label} no rows with a number on both sides`)
+    } else if (m.same === m.rows) {
+      lines.push(`    ${label} no change on all ${m.rows} comparable rows`)
+    } else if (!m.better && !m.worse) {
+      lines.push(`    ${label} no real change (${rest}, of ${m.rows} rows)`)
+    } else {
+      lines.push(`    ${label} ${m.better} better / ${m.worse} worse${rest ? `, ${rest}` : ''}, of ${m.rows} rows; ${m.bandFlips} band change(s)`)
     }
-    lines.push(
-      `    ${m.label.padEnd(13)} ${m.improved} improved / ${m.regressed} regressed / ${m.same} identical,` +
-        ` of ${m.rows} rows; ${m.withinNoise} inside the noise floor, ${m.signal} beyond it, ${m.bandFlips} band change(s)`,
-    )
-    if (m.worst) lines.push(`      biggest regression: ${m.worst.pathname} [${m.worst.device}] ${m.worst.from} -> ${m.worst.to}`)
-    if (m.best) lines.push(`      biggest fix:      ${m.best.pathname} [${m.best.device}] ${m.best.from} -> ${m.best.to}`)
+    if (m.worst) lines.push(`      biggest real regression: ${m.worst.pathname} [${m.worst.device}] ${m.worst.from} -> ${m.worst.to}`)
+    if (m.best) lines.push(`      biggest real fix:        ${m.best.pathname} [${m.best.device}] ${m.best.from} -> ${m.best.to}`)
   }
   const moved = c.checks.filter((check) => check.status !== 'same')
   if (!c.checksComparable) {
@@ -982,24 +1002,29 @@ function render(payload) {
               ? `${esc(missing.join(', '))} ${missing.length === 1 ? 'has' : 'have'} no measured floor, so a change there is labelled <span class="lv unknown">noise unmeasured</span> instead of coloured - run <code>sitesweep noise</code> to measure ${missing.length === 1 ? 'it' : 'them'}. `
               : ''
           })()}A row missing a number on either side is left out of that metric's count, so the Rows column shows how much of the run was actually comparable.</p>
+          <p><b>Never counted, whatever the floors say:</b> a change of ${MIN_CHANGE.lcp} ms or less on any timing, ${fmtValue('cls', MIN_CHANGE.cls)} or less on CLS, ${MIN_CHANGE.perf} points or less on Perf. A11y, BP and SEO have no such minimum - those scores do not wobble, so a one-point move means a check changed.</p>
+          <p><b>Better / Worse</b> count only real changes, past the p95 floor. <b>Maybe</b> is a move between the p75 and p95 floors - run again before believing it. <b>Within noise</b> moved, but no more than unchanged code does.</p>
         </details>`
-        const table = `<div class="tablewrap"><table class="cmp"><thead><tr><th>Metric</th><th class="r">Rows</th><th class="r">Improved</th><th class="r">Regressed</th><th class="r">Within noise</th><th class="r">Beyond p95</th><th class="r">Band flips</th><th>Largest move</th></tr></thead><tbody>${c.metrics
+        const largest = (m) => {
+          if (m.best || m.worst) {
+            return [m.best ? `best ${esc(m.best.pathname)} [${esc(m.best.device)}] ${fmtValue(m.key, m.best.from)} &rarr; ${fmtValue(m.key, m.best.to)}` : '', m.worst ? `worst ${esc(m.worst.pathname)} [${esc(m.worst.device)}] ${fmtValue(m.key, m.worst.from)} &rarr; ${fmtValue(m.key, m.worst.to)}` : '']
+              .filter(Boolean)
+              .join('<br>')
+          }
+          if (!m.rows) return '<span class="muted">no numbers to compare</span>'
+          return `<span class="muted">${m.same === m.rows ? 'no change' : 'no real change'}</span>`
+        }
+        const table = `<div class="tablewrap"><table class="cmp"><thead><tr><th>Metric</th><th class="r">Rows</th><th class="r">Better</th><th class="r">Worse</th><th class="r">Maybe</th><th class="r">Within noise</th><th class="r">Band flips</th><th>Largest real move</th></tr></thead><tbody>${c.metrics
           .map(
             (m) => `<tr>
           <td><b>${esc(m.label)}</b></td>
           <td class="r">${m.rows}</td>
-          <td class="r up">${m.improved}</td>
-          <td class="r down">${m.regressed}</td>
+          <td class="r up">${m.better}</td>
+          <td class="r down">${m.worse}</td>
+          <td class="r">${m.maybe}</td>
           <td class="r">${m.withinNoise}</td>
-          <td class="r">${m.signal}</td>
           <td class="r">${m.bandFlips}</td>
-          <td class="small">${
-            m.best || m.worst
-              ? [m.best ? `best ${esc(m.best.pathname)} [${esc(m.best.device)}] ${fmtValue(m.key, m.best.from)} &rarr; ${fmtValue(m.key, m.best.to)}` : '', m.worst ? `worst ${esc(m.worst.pathname)} [${esc(m.worst.device)}] ${fmtValue(m.key, m.worst.from)} &rarr; ${fmtValue(m.key, m.worst.to)}` : '']
-                  .filter(Boolean)
-                  .join('<br>')
-              : '<span class="muted">no numeric pair to compare</span>'
-          }${m.unmeasured ? `<span class="muted"> (${m.unmeasured} rows with noise unmeasured)</span>` : ''}</td>
+          <td class="small">${largest(m)}${m.unmeasured ? `<span class="muted"> (${m.unmeasured} rows with noise unmeasured)</span>` : ''}</td>
         </tr>`,
           )
           .join('')}</tbody></table></div>`
@@ -1703,7 +1728,7 @@ $('f-text').addEventListener('input', drawPages);
 /* ---------------- detail drawer ---------------- */
 
 const STAGES = { parsing: 'while the document was still parsing', loading: 'during the initial load', settled: 'after the page had settled' };
-const LEVEL_WORDS = { same: 'unchanged', noise: 'within noise', possible: 'possible', signal: 'beyond noise', unknown: 'noise unmeasured' };
+const LEVEL_WORDS = { same: 'unchanged', noise: 'within noise', possible: 'maybe', signal: 'real change', unknown: 'noise unmeasured' };
 let drawerList = [], drawerAt = -1, lastFocus = null;
 function tile(key, r) {
   const g = grade(key, r[key]);
@@ -1774,7 +1799,8 @@ function openDrawer(i, list) {
       const lines = DATA.compare.map(function (m) {
         const d = r.baseline[m.key];
         if (!d || d.diff === 0) return '';
-        return '<li><span class="' + (d.dir === 'improved' ? 'ic good' : 'ic bad') + '">' + (d.dir === 'improved' ? '&#9660;' : '&#9650;') + '</span> <b>' + esc(m.label) + '</b> ' +
+        // A move inside the noise keeps its arrow but not its colour: it is neither a fix nor a regression.
+        return '<li><span class="' + (d.level === 'noise' ? 'ic muted' : d.dir === 'improved' ? 'ic good' : 'ic bad') + '">' + (d.dir === 'improved' ? '&#9660;' : '&#9650;') + '</span> <b>' + esc(m.label) + '</b> ' +
           fmt(m.key, d.from) + ' &rarr; ' + fmt(m.key, d.to) + ' <span class="lv ' + d.level + '">' + LEVEL_WORDS[d.level] + '</span>' +
           (d.band ? ' <span class="lv ' + (d.dir === 'improved' ? 'signal' : 'possible') + '">' + esc(d.band) + '</span>' : '') + '</li>';
       }).filter(Boolean);
@@ -1882,4 +1908,4 @@ export function rebuildDashboard() {
   return 0
 }
 
-export { buildDashboard, deviceClass, noiseFor, readRows, summaryLines, TIMINGS }
+export { buildDashboard, compareRuns, deltaOf, deviceClass, MIN_CHANGE, noiseFor, readRows, summaryLines, TIMINGS }
