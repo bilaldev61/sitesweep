@@ -170,7 +170,7 @@ describe('speed suggestions in the dashboard', () => {
   // Three pages, each with five Lighthouse suggestions. `fourth` is fourth on every page - the old
   // top-three cut counted it on none of them.
   const finding = (id) => ({ id, title: id, saving: '~100 ms', hasSaving: true, ms: 100, kb: 0 })
-  const audit = (pathname) => JSON.stringify({ device: 'mobile', pathname, findings: ['a', 'b', 'c', 'fourth', 'e'].map(finding) })
+  const audit = (pathname) => JSON.stringify({ device: 'mobile', pathname, findings: ['a', 'b', 'c', 'fourth', 'e', 'interactive'].map(finding) })
   const result = () => {
     const dir = project({
       'sitesweep.config.mjs': config({ site: { origin: 'http://localhost:1' }, pages: { source: 'urls', urls: ['/'] } }),
@@ -186,7 +186,7 @@ describe('speed suggestions in the dashboard', () => {
     )
   }
 
-  it('keeps every suggestion, so one that is never in a top three is still counted on every page', () => {
+  it('keeps every suggestion, so one that is never in a top three is still counted on every page - and drops measurements that fix nothing', () => {
     const { rowFixes, fourth, total } = result()
     assert.deepEqual(rowFixes, [5, 5, 5])
     assert.equal(fourth?.pages, 3)

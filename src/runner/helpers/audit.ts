@@ -98,7 +98,9 @@ const METRIC_AUDITS = {
   speedIndex: 'speed-index',
 } as const
 
-const METRIC_IDS: ReadonlySet<string> = new Set(Object.values(METRIC_AUDITS))
+// `interactive` and `max-potential-fid` are older Lighthouse measurements that still sit in the
+// performance list: they fail on a slow page but name nothing to change, so they are not findings.
+const METRIC_IDS: ReadonlySet<string> = new Set([...Object.values(METRIC_AUDITS), 'interactive', 'max-potential-fid'])
 
 /** Audits already reported for an unexpected details shape, so the warning prints once per run. */
 const warnedShapes = new Set<string>()

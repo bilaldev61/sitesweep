@@ -217,6 +217,9 @@ function riskOf(row) {
  * `survey-results.json` asks for them: a reader that is a program wants the whole attribution and
  * every priced audit finding, not the top three.
  */
+/** Measurements that older audit files list among the findings; they name nothing to change. */
+const NOT_FIXES = new Set(['interactive', 'max-potential-fid'])
+
 function readRows(root, { raw = false } = {}) {
   const dir = (sub) => path.join(root, 'data', sub)
   const load = (sub) => {
@@ -304,6 +307,7 @@ function readRows(root, { raw = false } = {}) {
       // Every finding, not a top few: the Issues tab counts pages per fix from these, and a fix that is
       // fourth on every page would otherwise be counted on none. The page card shows the first three.
       fixes: (audit?.findings ?? [])
+        .filter((f) => !NOT_FIXES.has(f.id))
         .map((f) => ({ id: f.id, title: plainTitle(f.title), text: f.saving, ms: f.ms ?? 0, kb: f.kb ?? 0 })),
       // The failing accessibility / best-practice / SEO audits. `checkIds` is the join key for the
       // comparison, because a title is prose and a category-qualified id is a thing that can be
