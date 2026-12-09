@@ -49,6 +49,9 @@ npx sitesweep --limit=3        # a first run on three pages
 
 Then open `sitesweep-results/dashboard.html`.
 
+Measure the built site (for Vite: `npm run build && npm run preview`, then `http://localhost:4173`),
+not the dev server: dev mode serves unbundled code and is much slower than what visitors get.
+
 ## Usage
 
 ```sh
@@ -57,7 +60,8 @@ sitesweep                      # measure on the first device in the config (mobi
 sitesweep --all                # every device
 sitesweep --tablet --limit=3   # one device, first three pages - a quick check
 sitesweep --dry-run            # print the plan, measure nothing
-sitesweep baseline             # pin the current results as the "before" run
+sitesweep baseline             # pin the current results as the "before" run (without it, the
+                               # first run is kept as the "before" automatically)
 sitesweep dashboard            # re-render the dashboard from the data on disk
 sitesweep noise                # measure this site's run-to-run noise (see below)
 sitesweep --config=other.mjs   # use another config file
@@ -136,6 +140,13 @@ noise: { minChange: { lcp: 20, inp: 30 } }   // the others keep their defaults
 A minimum only ever raises a floor: if `sitesweep noise` measured more movement than that, the measured
 floor still decides.
 
+**Band flips** counts pages whose result crossed one of Google's colour lines (good / needs
+improvement / poor). That says how good a page is now; whether the change is real is the columns
+before it. The Compare tab is the whole site in numbers - the Pages tab's **Change** column ("2 better",
+"1 worse") says which pages moved, and a page's panel shows each number before and after. Failed
+checks are compared only on pages both runs measured, so a run with more pages than the baseline
+does not read as problems spreading.
+
 The baseline is one run, so pin a typical one: if that run had a slow moment, every comparison
 against it shows a change that is not there. Run twice and pin the second, with the same apps open and
 the charger in as for the runs you will compare it with.
@@ -155,7 +166,10 @@ export default {
 ```
 
 A sitemap can be a file or a URL, plain, gzipped, or a sitemap index (as WordPress and Shopify
-publish). The other fields - devices, an API rate limit to stay under, the run-to-run noise floors the
+publish). Only the path of each address is used, on `site.origin`: a sitemap that lists
+`https://example.com/about` measures `/about` on your local site, so a sitemap made for production
+works as it is. A sitemap index you fetch is only followed to sitemaps on its own site, and a sitemap
+may be at most 50 MB. The other fields - devices, an API rate limit to stay under, the run-to-run noise floors the
 comparison uses, and more - are commented in
 [`examples/bstore.config.mjs`](examples/bstore.config.mjs) (a React storefront with a JSON API);
 [`examples/brealstate.config.mjs`](examples/brealstate.config.mjs) is a Laravel site with no API.
@@ -177,7 +191,10 @@ devices: [
 
 - `name` becomes the flag: `sitesweep --laptop`, `sitesweep noise --myphone`.
 - `viewport` is in CSS pixels - open whatismyviewport.com on the phone to read its size.
-- `formFactor` picks Lighthouse's settings: `'mobile'` (simulated slow phone) or `'desktop'`.
+- `formFactor` picks Lighthouse's settings: `'mobile'` (simulated slow phone) or `'desktop'`. A
+  `'desktop'` device also has FCP, Speed Index and TBT coloured on Lighthouse's stricter desktop
+  targets (0.9 / 1.6 s, 1.3 / 2.3 s, 150 / 350 ms - `desktopThresholds` in the config). LCP, CLS, INP
+  and TTFB use Google's Core Web Vitals targets on every device.
 - This copies the screen size and touch, not the device's speed: the journey runs at your computer's
   speed, and Lighthouse simulates the speed its `formFactor` setting stands for.
 
