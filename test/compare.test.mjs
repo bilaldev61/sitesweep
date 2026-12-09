@@ -165,3 +165,31 @@ describe('minimums set in the config', () => {
     assert.throws(() => inBStore(levels, { noise: { minChange: { lcp: '20' } } }), /should be a number of 0 or more/)
   })
 })
+
+describe('speed suggestions in the dashboard', () => {
+  // Three pages, each with five Lighthouse suggestions. `fourth` is fourth on every page - the old
+  // top-three cut counted it on none of them.
+  const finding = (id) => ({ id, title: id, saving: '~100 ms', hasSaving: true, ms: 100, kb: 0 })
+  const audit = (pathname) => JSON.stringify({ device: 'mobile', pathname, findings: ['a', 'b', 'c', 'fourth', 'e'].map(finding) })
+  const result = () => {
+    const dir = project({
+      'sitesweep.config.mjs': config({ site: { origin: 'http://localhost:1' }, pages: { source: 'urls', urls: ['/'] } }),
+      'out/data/audit/mobile__one.json': audit('/one'),
+      'out/data/audit/mobile__two.json': audit('/two'),
+      'out/data/audit/mobile__three.json': audit('/three'),
+    })
+    return evaluate(
+      dir,
+      `const { buildDashboard } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})
+       const built = buildDashboard({ root: 'out', devices: ['mobile'] })
+       console.log(JSON.stringify({ rowFixes: built.payload.rows.map((r) => r.fixes.length), fourth: built.payload.summary.fixes.find((f) => f.id === 'fourth'), total: built.payload.summary.fixesTotal }))`,
+    )
+  }
+
+  it('keeps every suggestion, so one that is never in a top three is still counted on every page', () => {
+    const { rowFixes, fourth, total } = result()
+    assert.deepEqual(rowFixes, [5, 5, 5])
+    assert.equal(fourth?.pages, 3)
+    assert.equal(total, 5)
+  })
+})

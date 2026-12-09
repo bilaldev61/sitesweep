@@ -301,8 +301,9 @@ function readRows(root, { raw = false } = {}) {
       notes: [...(local?.notes ?? []), ...(audit ? [] : ['no Lighthouse report for this page'])],
       // Browser errors seen during the journey. Absent on rows measured before the field existed.
       errors: Array.isArray(local?.errors) ? local.errors : [],
+      // Every finding, not a top few: the Issues tab counts pages per fix from these, and a fix that is
+      // fourth on every page would otherwise be counted on none. The page card shows the first three.
       fixes: (audit?.findings ?? [])
-        .slice(0, 3)
         .map((f) => ({ id: f.id, title: plainTitle(f.title), text: f.saving, ms: f.ms ?? 0, kb: f.kb ?? 0 })),
       // The failing accessibility / best-practice / SEO audits. `checkIds` is the join key for the
       // comparison, because a title is prose and a category-qualified id is a thing that can be
@@ -868,6 +869,7 @@ function buildDashboard({ root, devices, meta = {}, baselineDir = null }) {
         trace: row.trace,
       })),
       fixes: fixes.slice(0, 8),
+      fixesTotal: fixes.length,
       checks,
       // Rows the check list could say nothing about, and rows that name at least one failure. Without
       // the first number an empty column reads as a clean bill of health.
@@ -1803,8 +1805,11 @@ function openDrawer(i, list) {
   }
 
   h += '<h3>Speed fixes (Lighthouse estimate)</h3>';
+  const fixItem = function (f) { return '<li><b>' + esc(f.title) + '</b> ' + (f.text ? '<span class="st bad">' + esc(f.text) + '</span>' : '<span class="muted small">no estimate</span>') + ' <code class="muted">' + esc(f.id) + '</code></li>'; };
+  const moreFixes = r.fixes ? r.fixes.slice(3) : [];
   h += r.fixes && r.fixes.length
-    ? '<ul class="plain">' + r.fixes.map(function (f) { return '<li><b>' + esc(f.title) + '</b> ' + (f.text ? '<span class="st bad">' + esc(f.text) + '</span>' : '<span class="muted small">no estimate</span>') + ' <code class="muted">' + esc(f.id) + '</code></li>'; }).join('') + '</ul>'
+    ? '<ul class="plain">' + r.fixes.slice(0, 3).map(fixItem).join('') + '</ul>' +
+      (moreFixes.length ? '<details class="more-fixes"><summary class="muted">' + moreFixes.length + ' more ' + (moreFixes.length === 1 ? 'suggestion' : 'suggestions') + '</summary><ul class="plain">' + moreFixes.map(fixItem).join('') + '</ul></details>' : '')
     : '<p class="muted">Lighthouse priced no fix on this page.</p>';
 
   h += '<h3>Failed checks</h3>';

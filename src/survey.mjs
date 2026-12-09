@@ -241,6 +241,7 @@ for (const fix of summary.fixes) {
   const rows = fix.rows > fix.pages ? ` (${fix.rows} page+device rows)` : ''
   console.log(`    - ${fix.title} [${fix.id}] ${fix.pages} of ${fix.pageTotal} pages${rows}, ~${fix.ms} ms / ${fix.kb} KB each`)
 }
+if (summary.fixesTotal > summary.fixes.length) console.log(`    ...and ${summary.fixesTotal - summary.fixes.length} more - every one is in the dashboard's Issues tab`)
 // The pass/fail checks, the rows with no journey INP, and the change against the pinned baseline -
 // printed by the same function the re-render entry point uses, so the terminal and the page agree.
 for (const line of summaryLines(built.payload)) console.log(line)
