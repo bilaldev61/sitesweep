@@ -1038,7 +1038,7 @@ function render(payload) {
               : ''
           })()}A row missing a number on either side is left out of that metric's count, so the Rows column shows how much of the run was actually comparable.</p>
           <p><b>Never counted, whatever the floors say</b> (${USER_SET_MIN ? 'minimums partly set in the config' : 'sitesweep defaults - change them with <code>noise: { minChange: { lcp: 20 } }</code>'}): ${minChangeText()}.</p>
-          <p><b>Better / Worse</b> count only real changes, past the p95 floor. <b>Maybe</b> is a move between the p75 and p95 floors - run again before believing it. <b>Within noise</b> moved, but no more than unchanged code does.</p>
+          <p><b>Better / Worse</b> count only real changes, past the p95 floor. <b>Maybe</b> is a move between the p75 and p95 floors - run again before believing it. <b>Within noise</b> moved, but no more than unchanged code does. <b>Band flips</b> counts pages whose result crossed one of Google's colour lines (good / needs improvement / poor, or 90 / 50 for scores) - that says how good the page is now, not whether the change is real.</p>
         </details>`
         const largest = (m) => {
           if (m.best || m.worst) {
