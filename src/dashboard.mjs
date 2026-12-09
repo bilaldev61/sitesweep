@@ -732,7 +732,9 @@ function summaryLines(payload) {
 
   const c = s.comparison
   if (!c) {
-    lines.push(`  change vs baseline: none - no ${survey.output.baseline}/ yet, run \`sitesweep baseline\` to pin this run`)
+    lines.push('  change vs before: nothing to compare yet - this is the first run.')
+    lines.push('    the next time you run sitesweep, this run is kept as the "before" automatically and the')
+    lines.push('    dashboard\'s Compare tab shows what really changed. To pick this run yourself: npx sitesweep baseline')
     return lines
   }
   lines.push(`  change vs the baseline captured ${c.capturedAt} (${c.rowsMatched} of ${c.rowsTotal} rows matched):`)
@@ -1104,7 +1106,7 @@ function render(payload) {
           <div class="two"><div class="panel"><h3>Failed checks that changed</h3>${checks}</div><div class="panel"><h3>Which pages the survey found</h3>${pages}</div></div>
           <p class="muted small">Per-page changes are in each page's detail panel (Pages &rarr; click a row) and in the Change column.</p>`
       })()
-    : `<div class="empty"><h3>No pinned baseline yet</h3><p>Nothing here is a before/after. Capture the current run with <code>sitesweep baseline</code> - it copies <code>${esc(survey.output.results)}/data</code> aside into <code>${esc(survey.output.baseline)}/</code>, which survives the next run wiping <code>${esc(survey.output.results)}/</code> - and this view then shows what changed per page and per metric.</p></div>`
+    : `<div class="empty"><h3>Nothing to compare yet</h3><p>This is the first run, so there is no "before". Change your code and run sitesweep again: this run is kept as the "before" automatically, and this tab then shows what really changed, page by page.</p><p class="muted small">To choose which run is the "before" yourself, run <code>npx sitesweep baseline</code> right after it. It is kept in <code>${esc(survey.output.baseline)}/</code> until you pin another with <code>npx sitesweep baseline --force</code>.</p></div>`
 
   return `<!doctype html>
 <html lang="en">

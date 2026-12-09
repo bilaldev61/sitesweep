@@ -251,3 +251,14 @@ describe('desktop targets', () => {
     assert.match(html, /FCP 0\.9 \/ 1\.6 s · Speed Index 1\.3 \/ 2\.3 s · TBT 150 \/ 350 ms/)
   })
 })
+
+describe('the first run', () => {
+  it('says plainly that there is nothing to compare yet and what happens next', () => {
+    const lines = inBStore(
+      `const { summaryLines } = await import(${JSON.stringify(srcUrl('dashboard.mjs'))})
+       console.log(JSON.stringify(summaryLines({ summary: { checks: [], checksAgedRows: 0, rows: 1, comparison: null }, rows: [] })))`,
+    ).join('\n')
+    assert.match(lines, /nothing to compare yet - this is the first run/)
+    assert.match(lines, /kept as the "before" automatically/)
+  })
+})

@@ -168,7 +168,7 @@ if (previewAlive) {
 // numbers instead of holding them still.
 // Only a run that measured something: an empty one would become a "before" every later run is compared to.
 if (!existsSync(path.join(BASELINE, 'BASELINE.json')) && rowCount(ROOT) > 0) {
-  console.log('survey: no pinned baseline exists, snapshotting the run that is on disk before it is cleared')
+  console.log('survey: keeping the previous run as the "before" for comparisons (no baseline was pinned yet)')
   const pinned = spawnSync(process.execPath, [path.join(import.meta.dirname, 'baseline.mjs')], { cwd: PROJECT, stdio: 'inherit' })
   if (pinned.status !== 0) console.log('survey: the snapshot failed - continuing, and this run will have nothing to compare against')
 }
