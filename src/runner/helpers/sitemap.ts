@@ -77,13 +77,45 @@ async function readCapped(response: Response, source: string): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
+/** The most redirects one sitemap fetch follows, so a loop of redirects ends. */
+const MAX_REDIRECTS = 5
+
+/**
+ * Fetches a URL, following redirects one at a time and only on the URL's own site.
+ *
+ * fetch would follow a redirect anywhere by itself, so a sitemap on the right site could still send
+ * the run to `http://169.254.169.254/...` or another program on this machine by answering "moved".
+ * Each hop is checked against the site the run asked for: http(s) only, same host with or without
+ * `www.`, at most MAX_REDIRECTS hops. Anything else stops this fetch with the reason.
+ */
+async function fetchSameSite(source: string): Promise<Response> {
+  let current = source
+  for (let hop = 0; ; hop++) {
+    const response = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).catch((error: unknown) => {
+      throw new Error(`could not fetch ${current}: ${error instanceof Error ? error.message : String(error)}`)
+    })
+    const location = response.headers.get('location')
+    if (response.status < 300 || response.status > 399 || !location) return response
+    await response.body?.cancel()
+    if (hop >= MAX_REDIRECTS) throw new Error(`${source} redirected more than ${MAX_REDIRECTS} times`)
+    let next: string
+    try {
+      next = new URL(location, current).href
+    } catch {
+      throw new Error(`${current} redirected to an address that is not valid: ${location}`)
+    }
+    if (!isUrl(next)) throw new Error(`${current} redirected to ${next}, which is not an http(s) address - only those are followed`)
+    if (siteOf(next) !== siteOf(source))
+      throw new Error(`${current} redirected to ${next}, on another site than ${new URL(source).hostname} - redirects are only followed on the same site`)
+    current = next
+  }
+}
+
 /** Reads a file or a URL; gunzips when the bytes say gzip, whatever the name says. */
 async function readSource(source: string): Promise<string | null> {
   let bytes: Buffer
   if (isUrl(source)) {
-    const response = await fetch(source, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).catch((error: unknown) => {
-      throw new Error(`could not fetch ${source}: ${error instanceof Error ? error.message : String(error)}`)
-    })
+    const response = await fetchSameSite(source)
     if (response.status === 404) return null
     if (!response.ok) throw new Error(`${source} answered HTTP ${response.status}`)
     bytes = await readCapped(response, source)

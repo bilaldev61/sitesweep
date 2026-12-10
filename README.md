@@ -168,7 +168,7 @@ export default {
 A sitemap can be a file or a URL, plain, gzipped, or a sitemap index (as WordPress and Shopify
 publish). Only the path of each address is used, on `site.origin`: a sitemap that lists
 `https://example.com/about` measures `/about` on your local site, so a sitemap made for production
-works as it is. A sitemap index you fetch is only followed to sitemaps on its own site, and a sitemap
+works as it is. A sitemap index you fetch is only followed to sitemaps on its own site, redirects are only followed on the same site, and a sitemap
 may be at most 50 MB. The other fields - devices, an API rate limit to stay under, the run-to-run noise floors the
 comparison uses, and more - are commented in
 [`examples/bstore.config.mjs`](examples/bstore.config.mjs) (a React storefront with a JSON API);
