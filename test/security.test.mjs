@@ -37,6 +37,7 @@ function served(port, files, root = '/sitemap.xml') {
        seen.push(req.headers.host + req.url)
        const file = files[req.url]
        if (!file) { res.statusCode = 404; return res.end() }
+       if (file.redirect) { res.writeHead(302, { location: file.redirect }); return res.end() }
        res.end(typeof file === 'string' ? file : gzipSync(Buffer.alloc(file.gzipOfMb * 1024 * 1024, 0x20)))
      })
      await new Promise((done) => server.listen(${port}, '0.0.0.0', done))
@@ -67,6 +68,45 @@ describe('a fetched sitemap index', () => {
     assert.ok(!result.seen.some((request) => request.includes('elsewhere')), 'another host is never asked')
     assert.match(result.printed, /on another site than 127\.0\.0\.1/)
     assert.match(result.printed, /file:\/\/\/etc\/passwd \(not an http\(s\) address/)
+  })
+})
+
+describe('a redirect from a sitemap', () => {
+  it('is followed on the same site', async () => {
+    const port = await freePort()
+    const result = served(port, {
+      '/sitemap.xml': index(`http://127.0.0.1:${port}/old.xml`),
+      '/old.xml': { redirect: '/new.xml' },
+      '/new.xml': urlset('/a'),
+    })
+    assert.equal(result.error, null)
+    assert.deepEqual(result.pages, ['/a'])
+  })
+
+  it('is refused when it leads to another site, and the rest still read', async () => {
+    const port = await freePort()
+    const result = served(port, {
+      '/sitemap.xml': index(`http://127.0.0.1:${port}/ok.xml`, `http://127.0.0.1:${port}/moved.xml`),
+      '/ok.xml': urlset('/fine'),
+      '/moved.xml': { redirect: `http://localhost:${port}/secret.xml` },
+      '/secret.xml': urlset('/secret'),
+    })
+    assert.equal(result.error, null)
+    assert.deepEqual(result.pages, ['/fine'])
+    assert.ok(!result.seen.some((request) => request.includes('secret')), 'the other site is never asked')
+    assert.match(result.printed, /redirected to http:\/\/localhost:\d+\/secret\.xml, on another site/)
+  })
+
+  it('stops the run with the reason when the root sitemap redirects to another site', async () => {
+    const port = await freePort()
+    const result = served(port, { '/sitemap.xml': { redirect: `http://localhost:${port}/secret.xml` }, '/secret.xml': urlset('/secret') })
+    assert.match(result.error, /redirects are only followed on the same site/)
+  })
+
+  it('stops after five redirects in a row', async () => {
+    const port = await freePort()
+    const result = served(port, { '/sitemap.xml': { redirect: '/sitemap.xml' } })
+    assert.match(result.error, /redirected more than 5 times/)
   })
 })
 
