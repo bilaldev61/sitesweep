@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { after, describe, it } from 'node:test'
-import { cleanup, cli, config, evaluate, project, srcUrl } from './helpers.mjs'
+import { BIN, cleanup, cli, config, evaluate, project, srcUrl } from './helpers.mjs'
 
 after(cleanup)
 
@@ -140,5 +140,71 @@ describe('sitesweep baseline', () => {
   it('says --all only when every device was measured', () => {
     const result = pinned({ devices: ['mobile', 'tablet', 'desktop'], durationMs: 45 * 60000 })
     assert.match(result.stdout, /then run npx sitesweep --all {3}\(about 45 min/)
+  })
+})
+
+describe('a run that measures nothing', () => {
+  it('keeps the previous results instead of deleting them', () => {
+    // A site the run refuses before it measures anything: a cloud-metadata address.
+    const dir = project({
+      'sitesweep.config.mjs': config({ site: { origin: 'http://169.254.169.254' }, pages: { source: 'urls', urls: ['/'] } }),
+      'sitesweep-results/dashboard.html': 'the previous dashboard',
+      'sitesweep-results/data/vitals/mobile__root.json': '{}',
+      // A pinned baseline, so the run does not snapshot the folder first.
+      'sitesweep-baseline/BASELINE.json': '{}',
+    })
+    const result = cli(dir, [])
+    assert.notEqual(result.status, 0)
+    assert.match(result.stdout + result.stderr, /points to 169\.254\.169\.254/)
+    assert.match(result.stderr, /The previous results in sitesweep-results\/ were kept/)
+    assert.equal(readFileSync(path.join(dir, 'sitesweep-results', 'dashboard.html'), 'utf8'), 'the previous dashboard')
+    assert.ok(existsSync(path.join(dir, 'sitesweep-results', 'data', 'vitals', 'mobile__root.json')))
+    assert.ok(!existsSync(path.join(dir, 'sitesweep-results', '.previous-run')), 'nothing is left set aside')
+    assert.ok(!existsSync(path.join(dir, 'sitesweep-results.moving')), 'nothing is left beside the folder')
+  })
+})
+
+describe('init looking for a sitemap', () => {
+  /**
+   * Runs `sitesweep init` while a server inside the same child answers `files` on 127.0.0.1:port, and
+   * returns what init printed and the requests the server saw. Each file is text or { redirect }.
+   */
+  const initAgainst = (files) =>
+    evaluate(
+      project(),
+      `import { createServer } from 'node:http'
+       import { spawn } from 'node:child_process'
+       const files = ${JSON.stringify(files)}
+       const seen = []
+       const server = createServer((req, res) => {
+         seen.push(req.headers.host + req.url)
+         const file = files[req.url]
+         if (!file) { res.statusCode = 404; return res.end() }
+         if (file.redirect) { res.writeHead(302, { location: file.redirect.replace('PORT', server.address().port) }); return res.end() }
+         res.end(file)
+       })
+       await new Promise((done) => server.listen(0, '127.0.0.1', done))
+       const origin = 'http://127.0.0.1:' + server.address().port
+       const env = { ...process.env }
+       delete env.SITESWEEP_CONFIG
+       const child = spawn(process.execPath, [${JSON.stringify(BIN)}, 'init'], { env })
+       let printed = ''
+       child.stdout.on('data', (chunk) => (printed += chunk))
+       child.stdin.end(['A', 'a', origin, '', ''].join('\\n') + '\\n')
+       await new Promise((done) => child.on('exit', done))
+       server.close()
+       console.log(JSON.stringify({ printed, seen }))`,
+    )
+  const sitemap = '<?xml version="1.0"?><urlset><url><loc>/a</loc></url></urlset>'
+
+  it('follows a redirect on the same site', () => {
+    const result = initAgainst({ '/sitemap.xml': { redirect: '/sitemap_index.xml' }, '/sitemap_index.xml': sitemap })
+    assert.match(result.printed, /Found a sitemap at/)
+  })
+
+  it('does not follow a redirect to another site', () => {
+    const result = initAgainst({ '/sitemap.xml': { redirect: 'http://localhost:PORT/secret.xml' }, '/secret.xml': sitemap })
+    assert.doesNotMatch(result.printed, /Found a sitemap/)
+    assert.ok(!result.seen.some((request) => request.includes('secret')), 'the other site is never asked')
   })
 })

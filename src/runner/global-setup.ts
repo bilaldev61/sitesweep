@@ -1,6 +1,7 @@
 import process from 'node:process'
 import survey from '../config.mjs'
 import { checkOrigin, envKey, readTarget, resolveApiBaseUrl, resolveBaseUrl, usesExternalOrigin, workerCount } from './helpers/settings.ts'
+import { readGuarded } from './helpers/sitemap.ts'
 import { apiBudget, limitPerMinute } from './helpers/throttle.ts'
 
 /**
@@ -20,11 +21,20 @@ import { apiBudget, limitPerMinute } from './helpers/throttle.ts'
 /** Shape of the startup probe as the config declares it. */
 type ProbeSpec = { path: string; totalField: string; minTotal: number }
 
+// Read like a sitemap (readGuarded): a plain fetch would follow a redirect from the API anywhere.
 async function probe(url: string): Promise<{ ok: boolean; status: number; json: unknown }> {
   try {
-    const response = await fetch(url, { headers: { Accept: 'application/json' } })
-    const json = response.ok ? await response.json().catch(() => null) : null
-    return { ok: response.ok, status: response.status, json }
+    const { status, text } = await readGuarded(url, 'application/json')
+    const ok = status >= 200 && status <= 299
+    let json: unknown = null
+    if (ok) {
+      try {
+        json = JSON.parse(text)
+      } catch {
+        json = null
+      }
+    }
+    return { ok, status, json }
   } catch {
     return { ok: false, status: 0, json: null }
   }

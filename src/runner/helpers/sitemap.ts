@@ -1,6 +1,10 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { gunzipSync } from 'node:zlib'
+import http, { type IncomingMessage } from 'node:http'
+import https from 'node:https'
+import { isIP } from 'node:net'
+import { brotliDecompressSync, gunzipSync, inflateRawSync, inflateSync } from 'node:zlib'
 import path from 'node:path'
+import { blocked, guardedLookup, originGuard, refusal as addressRefusal } from './address.ts'
 import survey, { configSource, projectRoot } from '../../config.mjs'
 import { surveyLimit, surveySample } from './settings.ts'
 
@@ -46,8 +50,22 @@ const ROBOTS_SOURCE = survey.pages.robots ? locate(survey.pages.robots) : null
 const MAX_DEPTH = 3
 /** A guard against an index that lists thousands of children (a 50k-product store's archive). */
 const MAX_SITEMAPS = 200
+/** The sitemap protocol's own limit per file; a longer list is cut there, with a note. */
+const MAX_LOCS_PER_SITEMAP = 50_000
+/** Pages read in all: more than any run measures, few enough that the list stays small in memory. */
+const MAX_LOCS = 500_000
+/** All the sitemap reading of one run. Each request already stops at FETCH_TIMEOUT_MS; an index of
+ * 200 slow children would still take over an hour without a limit for the whole. */
+const READ_BUDGET_MS = 10 * 60_000
 
 const FETCH_TIMEOUT_MS = 20_000
+
+/** A request stopped by its timeout says only "aborted"; this says which one, and why. */
+function timedOut(error: unknown, source: string): unknown {
+  const name = error instanceof Error ? error.name : ''
+  if (name !== 'AbortError' && name !== 'TimeoutError' && !(error instanceof Error && error.message === 'aborted')) return error
+  return new Error(`${source} took longer than ${FETCH_TIMEOUT_MS / 1000} s to send - not read`)
+}
 
 /**
  * The most a sitemap may be, before or after unzipping - the sitemap protocol's own limit. A site the
@@ -57,24 +75,79 @@ const FETCH_TIMEOUT_MS = 20_000
 export const MAX_SITEMAP_BYTES = 50 * 1024 * 1024
 const tooBig = (source: string) => new Error(`${source} is larger than ${MAX_SITEMAP_BYTES / 1024 / 1024} MB, the most a sitemap may be - not read`)
 
+const tooLarge = (error: unknown) => error instanceof RangeError || (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE'
+
 /** The body of a response, stopped as soon as it passes the limit instead of after it is all in memory. */
-async function readCapped(response: Response, source: string): Promise<Buffer> {
-  if (Number(response.headers.get('content-length')) > MAX_SITEMAP_BYTES) throw tooBig(source)
-  if (!response.body) return Buffer.alloc(0)
+async function readCapped(response: IncomingMessage, source: string): Promise<Buffer> {
+  if (Number(response.headers['content-length']) > MAX_SITEMAP_BYTES) {
+    response.destroy()
+    throw tooBig(source)
+  }
   const chunks: Buffer[] = []
   let size = 0
-  const reader = response.body.getReader()
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.byteLength
+  for await (const chunk of response as AsyncIterable<Buffer>) {
+    size += chunk.length
     if (size > MAX_SITEMAP_BYTES) {
-      await reader.cancel()
+      response.destroy()
       throw tooBig(source)
     }
-    chunks.push(Buffer.from(value))
+    chunks.push(chunk)
   }
   return Buffer.concat(chunks)
+}
+
+/** A body sent with Content-Encoding, decoded under the same size limit as everything else. */
+function decodeBody(bytes: Buffer, encoding: string | undefined, source: string): Buffer {
+  const name = (encoding ?? '').trim().toLowerCase()
+  const limit = { maxOutputLength: MAX_SITEMAP_BYTES }
+  try {
+    if (name === 'gzip' || name === 'x-gzip') return gunzipSync(bytes, limit)
+    if (name === 'br') return brotliDecompressSync(bytes, limit)
+    if (name === 'deflate') {
+      try {
+        return inflateSync(bytes, limit)
+      } catch (error) {
+        if (tooLarge(error)) throw error
+        return inflateRawSync(bytes, limit)
+      }
+    }
+  } catch (error) {
+    if (tooLarge(error)) throw tooBig(source)
+    throw error
+  }
+  return bytes
+}
+
+/**
+ * One GET, without following a redirect, connected only where the run may reach.
+ *
+ * node:http and not fetch, because node:http takes a `lookup` function: guardedLookup checks the
+ * address inside the connection's own DNS lookup, so the address checked is the address connected
+ * to. A literal IP in the URL skips DNS altogether, so it is checked here first.
+ */
+async function getOnce(url: string, accept: string): Promise<IncomingMessage> {
+  const { reach } = await originGuard()
+  const target = new URL(url)
+  const host = target.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(host)) {
+    const why = addressRefusal(host, reach)
+    if (why) throw blocked(host, host, why)
+  }
+  const client = target.protocol === 'https:' ? https : http
+  return new Promise((resolve, reject) => {
+    const request = client.get(
+      target,
+      {
+        lookup: guardedLookup(reach) as never,
+        // A connection of its own each time: a pooled socket would skip the lookup above.
+        agent: false,
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        headers: { 'user-agent': 'sitesweep (sitemap reader)', accept, 'accept-encoding': 'gzip, deflate, br' },
+      },
+      resolve,
+    )
+    request.on('error', reject)
+  })
 }
 
 /** The most redirects one sitemap fetch follows, so a loop of redirects ends. */
@@ -83,20 +156,23 @@ const MAX_REDIRECTS = 5
 /**
  * Fetches a URL, following redirects one at a time and only on the URL's own site.
  *
- * fetch would follow a redirect anywhere by itself, so a sitemap on the right site could still send
+ * A client left to follow redirects by itself would follow one anywhere, so a sitemap on the right site could send
  * the run to `http://169.254.169.254/...` or another program on this machine by answering "moved".
  * Each hop is checked against the site the run asked for: http(s) only, same host with or without
  * `www.`, at most MAX_REDIRECTS hops. Anything else stops this fetch with the reason.
  */
-async function fetchSameSite(source: string): Promise<Response> {
+async function fetchSameSite(source: string, accept = '*/*'): Promise<IncomingMessage> {
   let current = source
   for (let hop = 0; ; hop++) {
-    const response = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }).catch((error: unknown) => {
+    const response = await getOnce(current, accept).catch((error: unknown) => {
+      const slow = timedOut(error, current)
+      if (slow !== error) throw slow
       throw new Error(`could not fetch ${current}: ${error instanceof Error ? error.message : String(error)}`)
     })
-    const location = response.headers.get('location')
-    if (response.status < 300 || response.status > 399 || !location) return response
-    await response.body?.cancel()
+    const status = response.statusCode ?? 0
+    const location = response.headers.location
+    if (status < 300 || status > 399 || !location) return response
+    response.destroy()
     if (hop >= MAX_REDIRECTS) throw new Error(`${source} redirected more than ${MAX_REDIRECTS} times`)
     let next: string
     try {
@@ -111,14 +187,36 @@ async function fetchSameSite(source: string): Promise<Response> {
   }
 }
 
+/**
+ * A URL's status and text, read with the same care as a sitemap: the address checked, redirects only
+ * on the same site, the same size limit. For the other requests the run makes to the site (the API
+ * probe), so none of them is a plain fetch that would follow a redirect anywhere.
+ */
+export async function readGuarded(url: string, accept: string): Promise<{ status: number; text: string }> {
+  const response = await fetchSameSite(url, accept)
+  const status = response.statusCode ?? 0
+  const body = await readCapped(response, url).catch((error: unknown) => {
+    throw timedOut(error, url)
+  })
+  const bytes = decodeBody(body, response.headers['content-encoding'], url)
+  return { status, text: bytes.toString('utf8') }
+}
+
 /** Reads a file or a URL; gunzips when the bytes say gzip, whatever the name says. */
 async function readSource(source: string): Promise<string | null> {
   let bytes: Buffer
   if (isUrl(source)) {
     const response = await fetchSameSite(source)
-    if (response.status === 404) return null
-    if (!response.ok) throw new Error(`${source} answered HTTP ${response.status}`)
-    bytes = await readCapped(response, source)
+    const status = response.statusCode ?? 0
+    if (status === 404 || status < 200 || status > 299) {
+      response.destroy()
+      if (status === 404) return null
+      throw new Error(`${source} answered HTTP ${status}`)
+    }
+    const body = await readCapped(response, source).catch((error: unknown) => {
+      throw timedOut(error, source)
+    })
+    bytes = decodeBody(body, response.headers['content-encoding'], source)
   } else {
     if (!existsSync(source)) return null
     if (statSync(source).size > MAX_SITEMAP_BYTES) throw tooBig(source)
@@ -128,15 +226,38 @@ async function readSource(source: string): Promise<string | null> {
   try {
     return gunzipSync(bytes, { maxOutputLength: MAX_SITEMAP_BYTES }).toString('utf8')
   } catch (error) {
-    if (error instanceof RangeError || (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') throw tooBig(source)
+    if (tooLarge(error)) throw tooBig(source)
     throw error
   }
 }
 
-const decodeXml = (value: string) =>
-  value.replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+/** One pass, so `&amp;lt;` stays `&lt;` instead of being decoded twice into `<`. */
+const decodeXml = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => ENTITIES[name])
 
-const locsIn = (xml: string) => Array.from(xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)\s*(?:\]\]>)?\s*<\/loc>/gi), (match) => decodeXml(match[1]))
+/**
+ * Every `<loc>` value, in one pass over the text.
+ *
+ * A regular expression with optional whitespace on both sides of the value backtracks on a crafted
+ * sitemap (`<loc>` and a long run of spaces with no `</loc>`): its time grows with the square of the
+ * spaces, and a 50 MB sitemap would keep the run busy for days. Jumping from each `<loc>` to the next
+ * `</loc>` reads every character once. A value is one address: optionally in CDATA, no spaces inside.
+ */
+function locsIn(xml: string): string[] {
+  const open = /<loc>/gi
+  const close = /<\/loc>/gi
+  const found: string[] = []
+  for (let start = open.exec(xml); start; start = open.exec(xml)) {
+    close.lastIndex = open.lastIndex
+    const end = close.exec(xml)
+    if (!end) break
+    let value = xml.slice(open.lastIndex, end.index).trim()
+    if (value.startsWith('<![CDATA[') && value.endsWith(']]>')) value = value.slice(9, -3).trim()
+    if (value && !/[\s<\]]/.test(value)) found.push(decodeXml(value))
+    open.lastIndex = close.lastIndex
+  }
+  return found
+}
 
 /**
  * Login-only paths, straight from robots.txt.
@@ -202,11 +323,20 @@ async function readLocs(): Promise<{ locs: string[]; sitemaps: number; skipped: 
   const locs: string[] = []
   const skipped: string[] = []
   const visited = new Set<string>()
+  const deadline = Date.now() + READ_BUDGET_MS
 
   const walk = async (source: string, depth: number): Promise<void> => {
     if (visited.has(source)) return
     if (visited.size >= MAX_SITEMAPS) {
       skipped.push(`${source} (over the ${MAX_SITEMAPS}-sitemap limit)`)
+      return
+    }
+    if (locs.length >= MAX_LOCS) {
+      skipped.push(`${source} (not read - the page list already has ${MAX_LOCS} pages)`)
+      return
+    }
+    if (depth > 0 && Date.now() > deadline) {
+      skipped.push(`${source} (not read - reading the sitemaps took more than ${READ_BUDGET_MS / 60_000} minutes)`)
       return
     }
     visited.add(source)
@@ -230,14 +360,29 @@ async function readLocs(): Promise<{ locs: string[]; sitemaps: number; skipped: 
         return
       }
       for (const child of locsIn(xml)) {
-        const target = childSource(source, child)
-        const refused = refusal(source, target)
+        let target: string
+        let refused: string | null
+        try {
+          target = childSource(source, child)
+          refused = refusal(source, target)
+        } catch {
+          // One broken line of somebody else's index must not stop the whole census.
+          skipped.push(`${child} (not a valid address)`)
+          continue
+        }
         if (refused) skipped.push(`${target} (${refused})`)
         else await walk(target, depth + 1)
       }
       return
     }
-    locs.push(...locsIn(xml))
+    // One at a time: spreading a list of a million into push() overflows the call stack.
+    const found = locsIn(xml)
+    const room = Math.min(MAX_LOCS_PER_SITEMAP, MAX_LOCS - locs.length)
+    for (let index = 0; index < Math.min(found.length, room); index++) locs.push(found[index])
+    if (found.length > room) {
+      const why = room < MAX_LOCS_PER_SITEMAP ? `the page list is full at ${MAX_LOCS} pages` : `a sitemap may list at most ${MAX_LOCS_PER_SITEMAP}`
+      skipped.push(`${source} (lists ${found.length} pages; only the first ${room} were read - ${why})`)
+    }
   }
 
   await walk(SITEMAP_SOURCE, 0)
@@ -376,7 +521,7 @@ export async function surveyPages(): Promise<SurveyPage[]> {
   if (sample > 0) notes.push(`a sample of ${taken.length} spread across ${new Set(taken.map((p) => p.type)).size} page types`)
   else if (limit > 0) notes.push(`limited to --limit=${limit}`)
   console.log(`[survey] ${notes.join(', ')}`)
-  if (read?.skipped.length) console.log(`[survey] ${read.skipped.length} sitemap(s) could not be read and were skipped:\n  ${read.skipped.join('\n  ')}`)
+  if (read?.skipped.length) console.log(`[survey] ${read.skipped.length} sitemap(s) could not be read in full:\n  ${read.skipped.join('\n  ')}`)
 
   cached = taken
   return taken

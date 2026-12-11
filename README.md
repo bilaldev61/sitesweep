@@ -168,11 +168,30 @@ export default {
 A sitemap can be a file or a URL, plain, gzipped, or a sitemap index (as WordPress and Shopify
 publish). Only the path of each address is used, on `site.origin`: a sitemap that lists
 `https://example.com/about` measures `/about` on your local site, so a sitemap made for production
-works as it is. A sitemap index you fetch is only followed to sitemaps on its own site, redirects are only followed on the same site, and a sitemap
-may be at most 50 MB. The other fields - devices, an API rate limit to stay under, the run-to-run noise floors the
-comparison uses, and more - are commented in
+works as it is. A sitemap index you fetch is only followed to sitemaps on its own site, redirects are
+only followed on the same site, and a sitemap may be at most 50 MB (see [Where sitesweep
+connects](#where-sitesweep-connects)). The other fields - devices, an API rate limit to stay under,
+the run-to-run noise floors the comparison uses, and more - are commented in
 [`examples/bstore.config.mjs`](examples/bstore.config.mjs) (a React storefront with a JSON API);
 [`examples/brealstate.config.mjs`](examples/brealstate.config.mjs) is a Laravel site with no API.
+
+### Where sitesweep connects
+
+A site's name does not decide where a request goes - the IP address it resolves to does, and a
+domain's owner can point it at your own computer or network. So sitesweep checks the real address:
+
+- **A local site** (`localhost`, a LAN address like `192.168.1.50`, a name ending in `.test`,
+  `.local` or `.localhost`) may reach local addresses - measuring your own build is the point.
+- **A public site** may only have its sitemaps read from public addresses, checked on every
+  connection and every redirect, so a name that changes its answer between two lookups (DNS
+  rebinding) is caught too. A public name that points to a private address stops the run. If it is
+  your own staging server behind a VPN, say so: `site: { origin: '...', privateNetwork: true }`.
+- **169.254.x.x**, where cloud servers keep their secret settings, is never connected to.
+- **Chrome** is pinned to the address that was checked, and a page that leaves a public site (a
+  redirect to another site, or to a router's admin page) is not recorded: no screenshot, no report.
+
+What is not checked: the images, scripts and frames a page loads are fetched by Chrome as in any
+browser, under Chrome's own local-network protection. On a cloud server, only measure sites you trust.
 
 ### Devices
 

@@ -1,6 +1,40 @@
 import { existsSync } from 'node:fs'
 import { Launcher } from 'chrome-launcher'
+import puppeteer, { type Browser } from 'puppeteer-core'
 import { envKey, envValue } from './settings.ts'
+
+/**
+ * A page can start a download by itself - a script clicking a download link - and Chrome would save
+ * it to the Downloads folder of whoever runs sitesweep. Measuring a page never needs a file saved, so
+ * every Chrome the run drives refuses downloads: each context the journey opens, and Lighthouse's.
+ */
+export async function denyDownloads(browser: Browser, browserContextId?: string): Promise<void> {
+  const session = await browser.target().createCDPSession()
+  try {
+    await session.send('Browser.setDownloadBehavior', { behavior: 'deny', ...(browserContextId ? { browserContextId } : {}) })
+  } finally {
+    await session.detach().catch(() => {})
+  }
+}
+
+/**
+ * The same for a Chrome something else launched (Lighthouse's), reached on its debugging port.
+ * Chrome drops the setting when the connection that made it closes, so the connection is held
+ * open until the returned function is called: call it only once the audits are over.
+ */
+export async function denyDownloadsOnPort(port: number): Promise<() => Promise<void>> {
+  const browser = await puppeteer.connect({ browserURL: `http://127.0.0.1:${port}` })
+  try {
+    const session = await browser.target().createCDPSession()
+    await session.send('Browser.setDownloadBehavior', { behavior: 'deny' })
+  } catch (error) {
+    await browser.disconnect().catch(() => {})
+    throw error
+  }
+  return async () => {
+    await browser.disconnect().catch(() => {})
+  }
+}
 
 /**
  * The Chrome the survey drives: the one already installed on this machine.

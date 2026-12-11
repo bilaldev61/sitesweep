@@ -4,6 +4,8 @@ import { launch } from 'chrome-launcher'
 import lighthouse, { desktopConfig } from 'lighthouse'
 import type { DeviceProfile } from '../devices.ts'
 import survey from '../../config.mjs'
+import { offSite, originGuard } from './address.ts'
+import { denyDownloadsOnPort } from './chrome.ts'
 import { stemOf } from './stem.ts'
 
 /**
@@ -276,10 +278,14 @@ export async function auditRoutes(opts: {
 
   await mkdir(outDir, { recursive: true })
 
-  const chrome = await launch({ chromePath, chromeFlags: ['--headless', '--disable-gpu'] })
+  // The same origin check the journey made: Chrome is pinned to the address that was checked.
+  const guard = await originGuard(baseUrl)
+  const chrome = await launch({ chromePath, chromeFlags: ['--headless', '--disable-gpu', ...guard.chromeFlags] })
+  let allowDownloadsAgain: (() => Promise<void>) | undefined
 
   try {
     await waitForDebugger(chrome.port)
+    allowDownloadsAgain = await denyDownloadsOnPort(chrome.port)
 
     const flags: LighthouseFlags = {
       port: chrome.port,
@@ -300,12 +306,15 @@ export async function auditRoutes(opts: {
 
     const audits: RouteAudit[] = []
 
-    // One Lighthouse run, or the reason it produced nothing usable.
-    const auditOnce = async (url: string): Promise<{ result: LighthouseResult } | { error: string }> => {
+    // One Lighthouse run, or the reason it produced nothing usable. `final` errors are not retried.
+    const auditOnce = async (url: string): Promise<{ result: LighthouseResult } | { error: string; final?: boolean }> => {
       try {
         const result: LighthouseResult = await lighthouse(url, flags, formFactor === 'desktop' ? desktopConfig : undefined)
         const lhr = result?.lhr
         if (!lhr) return { error: `no report came back - is the site up on ${baseUrl}?` }
+        // Checked before the runtime error, so a page that left the site is never retried or kept.
+        const left = offSite(lhr.mainDocumentUrl ?? lhr.finalDisplayedUrl, baseUrl, guard.reach)
+        if (left) return { error: left, final: true }
         if (lhr.runtimeError && lhr.runtimeError.code !== 'NO_ERROR') return { error: `${lhr.runtimeError.code} - ${lhr.runtimeError.message}` }
         return { result }
       } catch (error) {
@@ -319,6 +328,10 @@ export async function auditRoutes(opts: {
       // run it again, so it gets one more try. A page that fails twice is named and skipped - one bad
       // page must not cost the rest of the pass its scores.
       let attempt = await auditOnce(url)
+      if ('error' in attempt && attempt.final) {
+        console.log(`[audit] ${route.pathname}: skipped - ${attempt.error}`)
+        continue
+      }
       if ('error' in attempt) {
         console.log(`[audit] ${route.pathname}: ${attempt.error.split('\n')[0]} - trying once more`)
         attempt = await auditOnce(url)
@@ -425,6 +438,7 @@ export async function auditRoutes(opts: {
     // A leaked headless Chrome would hold the debugging port and make the next audit hang, so
     // teardown is not allowed to be skipped by a throwing assertion above. kill() returns void,
     // so the only failure it can report is a thrown one.
+    await allowDownloadsAgain?.()
     try {
       await chrome.kill()
     } catch {

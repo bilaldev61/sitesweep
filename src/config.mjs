@@ -3,6 +3,8 @@ import path from 'node:path'
 import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 import defaults from './defaults.mjs'
+// First, so nothing the measured site wrote can reach the terminal as control codes.
+import './safe-console.mjs'
 
 /**
  * Finds and loads the site's config. Every other module imports the config from here, never by path.

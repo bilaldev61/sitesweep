@@ -33,7 +33,7 @@
  * runs locally, the reports are written to a git-ignored folder, and the dashboard is a static file.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
 import survey, { configSource, projectRoot } from './config.mjs'
@@ -174,7 +174,28 @@ if (!existsSync(path.join(BASELINE, 'BASELINE.json')) && rowCount(ROOT) > 0) {
 }
 
 // Fresh every run, and only this folder: the survey writes nothing outside its own run directory.
-rmSync(ROOT, { recursive: true, force: true })
+// The previous run is set aside inside it rather than deleted, and comes back if this run measures
+// nothing - a typo in the sitemap address must not cost the last dashboard. Inside the folder, so a
+// run stopped halfway leaves nothing beside it for git to notice; the next run clears it.
+const KEPT = path.join(ROOT, '.previous-run')
+const setAside = () => {
+  rmSync(KEPT, { recursive: true, force: true })
+  if (rowCount(ROOT) === 0) return false
+  const moving = `${ROOT}.moving`
+  try {
+    rmSync(moving, { recursive: true, force: true })
+    renameSync(ROOT, moving)
+    mkdirSync(ROOT, { recursive: true })
+    renameSync(moving, KEPT)
+    return true
+  } catch {
+    // A file held open (Windows) can stop the move: fall back to clearing, as before.
+    if (existsSync(moving)) renameSync(moving, ROOT)
+    rmSync(ROOT, { recursive: true, force: true })
+    return false
+  }
+}
+const previousKept = setAside()
 for (const dir of ['data/vitals', 'data/audit', 'shots', 'reports', 'traces']) mkdirSync(path.join(ROOT, dir), { recursive: true })
 
 const started = Date.now()
@@ -199,9 +220,19 @@ const finished = new Date().toISOString()
 
 if (rowCount(ROOT) === 0) {
   // A summary of zero rows reads like a result ("identical on all 0 rows"); the error above is the result.
-  console.error(`\nsurvey: nothing was measured - see the error above. No dashboard written.`)
+  if (previousKept) {
+    const restoring = `${ROOT}.moving`
+    rmSync(restoring, { recursive: true, force: true })
+    renameSync(KEPT, restoring)
+    rmSync(ROOT, { recursive: true, force: true })
+    renameSync(restoring, ROOT)
+    console.error(`\nsurvey: nothing was measured - see the error above. The previous results in ${survey.output.results}/ were kept.`)
+  } else {
+    console.error(`\nsurvey: nothing was measured - see the error above. No dashboard written.`)
+  }
   process.exit(run.status || 1)
 }
+rmSync(KEPT, { recursive: true, force: true })
 writeFileSync(
   path.join(ROOT, 'run.json'),
   JSON.stringify({ startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, devices, exitCode: run.status, limit: limit || null }, null, 2),

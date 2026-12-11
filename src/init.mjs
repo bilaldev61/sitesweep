@@ -82,10 +82,29 @@ let foundSitemap = null
 if (origin) {
   const probe = `${origin}/sitemap.xml`
   // A 200 is not enough: many sites answer every path with their HTML shell.
-  const ok = await fetch(probe, { signal: AbortSignal.timeout(5000) })
-    .then(async (response) => response.ok && /<(urlset|sitemapindex)[\s>]/i.test(await response.text()))
+  const ok = await peek(probe)
+    .then(async (response) => Boolean(response?.ok) && /<(urlset|sitemapindex)[\s>]/i.test(await response.text()))
     .catch(() => false)
   if (ok) foundSitemap = probe
+}
+
+/**
+ * The answer at `url`, following "moved" only on the same site, at most five times - as the sitemap
+ * reader does. fetch alone follows a redirect anywhere, so a site could point this peek at another
+ * program on this machine. Null when a redirect leaves the site.
+ */
+async function peek(url) {
+  const site = (value) => new URL(value).hostname.toLowerCase().replace(/^www\./, '')
+  let current = url
+  for (let hop = 0; hop <= 5; hop++) {
+    const response = await fetch(current, { redirect: 'manual', signal: AbortSignal.timeout(5000) })
+    const location = response.headers.get('location')
+    if (response.status < 300 || response.status > 399 || !location) return response
+    const next = new URL(location, current)
+    if (!/^https?:$/.test(next.protocol) || site(next.href) !== site(url)) return null
+    current = next.href
+  }
+  return null
 }
 
 console.log('\n3. Which pages should be measured?')

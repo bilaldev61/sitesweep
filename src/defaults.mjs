@@ -27,6 +27,12 @@ export default {
     devOrigin: null,
     /** Where `serve.preview` answers when origin is null. */
     previewOrigin: 'http://localhost:4173',
+    /**
+     * Set true when `origin` is a public-looking name for your own server on a private network (a
+     * staging host behind a VPN). Without it, a public name that resolves to a private address stops
+     * the run, since that is how a domain is made to lead into the measuring machine.
+     */
+    privateNetwork: false,
     /** A JSON API, only used by `pages.probe`. */
     apiOrigin: null,
     serve: { preview: null, dev: null, sitemap: null },

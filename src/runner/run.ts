@@ -6,8 +6,9 @@ import puppeteer, { type Browser, type ElementHandle, type Page } from 'puppetee
 import survey, { projectRoot } from '../config.mjs'
 import type { DeviceProfile } from './devices.ts'
 import globalSetup from './global-setup.ts'
+import { offSite, originGuard } from './helpers/address.ts'
 import { auditRoutes, type AuditTarget, type RouteAudit } from './helpers/audit.ts'
-import { findChrome } from './helpers/chrome.ts'
+import { denyDownloads, findChrome } from './helpers/chrome.ts'
 import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyOut, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { surveyPages, type PageType, type SurveyPage } from './helpers/sitemap.ts'
 import { stemOf } from './helpers/stem.ts'
@@ -347,6 +348,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
   // A fresh context per page is what Playwright gave every test: no cookie, storage or cache carries over.
   const context = await browser.createBrowserContext()
   try {
+    await denyDownloads(browser, context.id)
     const page = await context.newPage()
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
     page.setDefaultTimeout(ACTION_TIMEOUT_MS)
@@ -383,9 +385,18 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
       if (idle) notes.push(idle)
     }
 
+    // A page that left a public site is not scrolled, clicked or screenshotted (see offSite).
+    const { reach } = await originGuard()
+    const leftOnLoad = offSite(page.url(), baseUrl, reach)
+    if (leftOnLoad) throw new Error(leftOnLoad)
+
     await scrollThrough(page, SCROLL_STEPS)
     if (CLICK) await clickTarget(page, url)
     await sleep(SETTLE_MS)
+
+    // The click may have navigated somewhere too.
+    const leftOnClick = offSite(page.url(), baseUrl, reach)
+    if (leftOnClick) throw new Error(leftOnClick)
 
     const vitals = finishVitals(await page.evaluate(readCollector, VITALS_GLOBAL))
     if (!vitals) throw new Error(`the collector never installed on ${url} - window.${VITALS_GLOBAL} is missing`)
@@ -528,8 +539,11 @@ async function main(): Promise<number> {
   process.env[envKey('LIGHTHOUSE')] = '1'
   for (const dir of [VITALS_DIR, AUDIT_DIR, SHOT_DIR, REPORT_DIR, TRACE_DIR]) mkdirSync(dir, { recursive: true })
 
-  await globalSetup()
   const baseUrl = resolveBaseUrl().replace(/\/$/, '')
+  // Before anything is read from the site, the API probe included: where its name really points
+  // decides where the run may go.
+  const guard = await originGuard(baseUrl)
+  await globalSetup()
   const pages = await surveyPages()
   const devices = requestedDevices()
   const traceMode = surveyTraces()
@@ -552,7 +566,7 @@ async function main(): Promise<number> {
   process.once('SIGINT', stop)
 
   try {
-    browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ['--disable-gpu'] })
+    browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ['--disable-gpu', ...guard.chromeFlags] })
     const chromeVersion = (await browser.version()).replace(/^[^/]*\//, '')
     console.log(`[survey] driving ${chromePath} (Chrome ${chromeVersion}) - ${pages.length} pages x ${devices.map((d) => d.name).join(', ')}`)
 

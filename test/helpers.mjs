@@ -11,7 +11,7 @@ import process from 'node:process'
 import { pathToFileURL } from 'node:url'
 
 export const ROOT = path.resolve(import.meta.dirname, '..')
-const BIN = path.join(ROOT, 'bin', 'sitesweep.mjs')
+export const BIN = path.join(ROOT, 'bin', 'sitesweep.mjs')
 const made = []
 
 /** A file URL for a module under src/, for `import()` inside a project script. */
