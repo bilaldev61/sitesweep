@@ -177,15 +177,16 @@ async function hideStartWindow(browser: Browser): Promise<void> {
  * shown in, so Chrome would show only its top-left corner. The page keeps its emulated size and is
  * drawn smaller to fit, the way DevTools' device mode does - only the picture on screen is scaled.
  * The window is then narrowed to the scaled page and centred, so no empty strip is left beside it.
+ * Returns the scale, which clickTarget needs: mouse input lands on the scaled picture.
  */
-async function fitInWindow(page: Page, profile: DeviceProfile, shownIn: { width: number; height: number }): Promise<void> {
+async function fitInWindow(page: Page, profile: DeviceProfile, shownIn: { width: number; height: number }): Promise<number> {
   const { width, height } = profile.use.viewport
   const scale = Math.min(1, shownIn.width / width, shownIn.height / height)
-  if (scale >= 1) return
+  if (scale >= 1) return 1
   const session = await page.createCDPSession()
   await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: profile.use.deviceScaleFactor, mobile: profile.use.isMobile, scale })
   const pictureWidth = Math.ceil(width * scale)
-  if (pictureWidth >= shownIn.width - 1) return
+  if (pictureWidth >= shownIn.width - 1) return scale
   const { windowId, bounds } = await session.send('Browser.getWindowForTarget')
   const outer = { left: bounds.left ?? 0, top: bounds.top ?? 0, width: bounds.width ?? shownIn.width, height: bounds.height ?? shownIn.height }
   const narrowed = pictureWidth + (outer.width - shownIn.width)
@@ -194,6 +195,7 @@ async function fitInWindow(page: Page, profile: DeviceProfile, shownIn: { width:
     windowId,
     bounds: { left: outer.left + Math.round((outer.width - narrowed) / 2), top: outer.top, width: narrowed, height: outer.height },
   })
+  return scale
 }
 async function startServer(baseUrl: string): Promise<ChildProcess> {
   const command = String(survey.site.serve.preview)
@@ -349,8 +351,12 @@ function findByRole(spec: { role: string; namePattern: string; flags: string }):
   return null
 }
 
-/** Polls like Playwright's `toBeVisible()` did, then clicks with a real mouse at the element's centre. */
-async function clickTarget(page: Page, url: string): Promise<void> {
+/**
+ * Polls like Playwright's `toBeVisible()` did, then clicks with a real mouse at the element's centre.
+ * `scale` is fitInWindow's: below 1 (--show-browser) the mouse moves over the scaled picture, so the
+ * element's page position is scaled the same way, or the click would land beside it.
+ */
+async function clickTarget(page: Page, url: string, scale: number): Promise<void> {
   const deadline = Date.now() + ACTION_TIMEOUT_MS
   let target: ElementHandle<Element> | null = null
   while (!target && Date.now() < deadline) {
@@ -362,7 +368,14 @@ async function clickTarget(page: Page, url: string): Promise<void> {
     }
   }
   if (!target) throw new Error(`${url} has no ${survey.brand.click} - the page did not render its controls`)
-  await target.click()
+  if (scale < 1) {
+    await target.scrollIntoView()
+    const box = await target.boundingBox()
+    if (!box) throw new Error(`${url}: ${survey.brand.click} has no box to click`)
+    await page.mouse.click((box.x + box.width / 2) * scale, (box.y + box.height / 2) * scale)
+  } else {
+    await target.click()
+  }
   await target.dispose()
 }
 
@@ -392,7 +405,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     const { width, height } = profile.use.viewport
     const shownIn = showBrowser() ? await page.evaluate(() => ({ width: innerWidth, height: innerHeight })) : null
     await page.setViewport({ width, height, deviceScaleFactor: profile.use.deviceScaleFactor, isMobile: profile.use.isMobile, hasTouch: profile.use.hasTouch })
-    if (shownIn) await fitInWindow(page, profile, shownIn)
+    const shownScale = shownIn ? await fitInWindow(page, profile, shownIn) : 1
     await page.setUserAgent(profile.use.userAgent)
     // Installed before any document exists, exactly as the fixture's addInitScript did.
     await page.evaluateOnNewDocument(installVitalCollector, COLLECTOR)
@@ -430,7 +443,7 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     if (leftOnLoad) throw new Error(leftOnLoad)
 
     await scrollThrough(page, SCROLL_STEPS)
-    if (CLICK) await clickTarget(page, url)
+    if (CLICK) await clickTarget(page, url, shownScale)
     await sleep(SETTLE_MS)
 
     // The click may have navigated somewhere too.
