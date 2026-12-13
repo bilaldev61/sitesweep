@@ -176,13 +176,24 @@ async function hideStartWindow(browser: Browser): Promise<void> {
  * --show-browser: the emulated screen (1920x1080 for desktop) is usually larger than the window it is
  * shown in, so Chrome would show only its top-left corner. The page keeps its emulated size and is
  * drawn smaller to fit, the way DevTools' device mode does - only the picture on screen is scaled.
+ * The window is then narrowed to the scaled page and centred, so no empty strip is left beside it.
  */
-async function fitInWindow(page: Page, profile: DeviceProfile, window: { width: number; height: number }): Promise<void> {
+async function fitInWindow(page: Page, profile: DeviceProfile, shownIn: { width: number; height: number }): Promise<void> {
   const { width, height } = profile.use.viewport
-  const scale = Math.min(1, window.width / width, window.height / height)
+  const scale = Math.min(1, shownIn.width / width, shownIn.height / height)
   if (scale >= 1) return
   const session = await page.createCDPSession()
   await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: profile.use.deviceScaleFactor, mobile: profile.use.isMobile, scale })
+  const pictureWidth = Math.ceil(width * scale)
+  if (pictureWidth >= shownIn.width - 1) return
+  const { windowId, bounds } = await session.send('Browser.getWindowForTarget')
+  const outer = { left: bounds.left ?? 0, top: bounds.top ?? 0, width: bounds.width ?? shownIn.width, height: bounds.height ?? shownIn.height }
+  const narrowed = pictureWidth + (outer.width - shownIn.width)
+  await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+  await session.send('Browser.setWindowBounds', {
+    windowId,
+    bounds: { left: outer.left + Math.round((outer.width - narrowed) / 2), top: outer.top, width: narrowed, height: outer.height },
+  })
 }
 async function startServer(baseUrl: string): Promise<ChildProcess> {
   const command = String(survey.site.serve.preview)
