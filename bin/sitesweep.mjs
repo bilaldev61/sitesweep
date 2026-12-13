@@ -7,7 +7,7 @@ const HELP = `sitesweep - every page, every device, Core Web Vitals and Lighthou
 
 Usage:
   sitesweep init [--force]
-  sitesweep [run] [--mobile|--tablet|--desktop|--all] [--limit=N] [--dry-run] [--open]
+  sitesweep [run] [--mobile|--tablet|--desktop|--all] [--limit=N] [--dry-run] [--open] [--show-browser]
   sitesweep baseline [--force|--status|--backfill-live]
   sitesweep dashboard
   sitesweep noise [--pages=N|--all-pages] [--runs=N] [--mobile|--tablet|--desktop|--all]
@@ -15,6 +15,8 @@ Usage:
 Commands:
   init       answer four questions, get a sitesweep.config.mjs
   run        measure the site (the default)
+               --show-browser        open Chrome's windows to watch the page visits - for
+                                     debugging only: their timings are not reliable
   baseline   pin the current results as the "before" half of the comparison
   dashboard  re-render dashboard.html from the data on disk
   noise      measure how much this site's numbers wobble between runs, per device, so the

@@ -27,7 +27,8 @@
  *
  * `--limit=N` exists so the plumbing can be checked on three pages before someone waits the forty-plus
  * minutes a full census takes; `--dry-run` prints the plan; `--open` hands the dashboard to the default
- * browser when it finishes.
+ * browser when it finishes; `--show-browser` opens the page visits in visible windows so a run can be
+ * watched (their timings are not reliable, so it is for debugging only; Lighthouse stays hidden).
  *
  * Nothing here talks to a server that is not on this machine, and nothing is uploaded: Lighthouse
  * runs locally, the reports are written to a git-ignored folder, and the dashboard is a static file.
@@ -68,6 +69,7 @@ const flagValue = (name) =>
 const hasFlag = (name) =>
   argv.includes(`--${name}`) || process.env[`npm_config_${name}`] === 'true' || Boolean(flagValue(name))
 
+const showBrowser = hasFlag('show-browser')
 const requested = DEVICES.filter((device) => hasFlag(device))
 const devices = hasFlag('all') ? DEVICES : requested.length > 0 ? requested : [DEVICES[0]]
 const limit = Number(flagValue('limit') ?? '0')
@@ -138,6 +140,7 @@ const plan = {
       : 'none, and nothing on disk to pin - the dashboard skips the comparison section',
   webServer: EXTERNAL ? 'none - site.origin is served by something else' : `${survey.site.serve.preview} (always a fresh build, never a reused server)`,
   runner: 'puppeteer-core + the installed Chrome, no browser download',
+  ...(showBrowser ? { browser: 'page visits in visible windows (--show-browser) - for watching a run only: their timings are slower than real and not reliable; Lighthouse still runs hidden' } : {}),
   out: path.relative(PROJECT, ROOT),
   // One trace per journey is recorded, and only a breached journey keeps its file: about 5.5 MB of JSON
   // each. `${prefix}_SURVEY_TRACE=0` turns the recording off (that is how its cost gets measured) and
@@ -211,7 +214,7 @@ const run = spawnSync(
     // `budgets.workers` is already the default (helpers/settings.ts: 1 for this site, because
     // `php artisan serve` handles one request at a time); setting it here makes the run unambiguous
     // even in a shell that exports the worker switch.
-    env: { ...process.env, [envKey('SURVEY_DEVICES')]: devices.join(','), [envKey('WORKERS')]: String(survey.budgets.workers), ...(limit ? { [envKey('SURVEY_LIMIT')]: String(limit) } : {}) },
+    env: { ...process.env, [envKey('SURVEY_DEVICES')]: devices.join(','), [envKey('WORKERS')]: String(survey.budgets.workers), ...(limit ? { [envKey('SURVEY_LIMIT')]: String(limit) } : {}), ...(showBrowser ? { [envKey('SHOW_BROWSER')]: '1' } : {}) },
   },
 )
 const durationMs = Date.now() - started
@@ -235,7 +238,7 @@ if (rowCount(ROOT) === 0) {
 rmSync(KEPT, { recursive: true, force: true })
 writeFileSync(
   path.join(ROOT, 'run.json'),
-  JSON.stringify({ startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, devices, exitCode: run.status, limit: limit || null }, null, 2),
+  JSON.stringify({ startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, devices, exitCode: run.status, limit: limit || null, ...(showBrowser ? { showBrowser: true } : {}) }, null, 2),
   'utf8',
 )
 
@@ -244,7 +247,7 @@ writeFileSync(
 const built = buildDashboard({
   root: ROOT,
   devices,
-  meta: { startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, baseURL: ORIGIN, limit: limit || null },
+  meta: { startedAt: new Date(started).toISOString(), finishedAt: finished, durationMs, baseURL: ORIGIN, limit: limit || null, ...(showBrowser ? { showBrowser: true } : {}) },
   baselineDir: existsSync(path.join(BASELINE, 'BASELINE.json')) ? BASELINE : null,
 })
 const minutes = (durationMs / 60000).toFixed(1)

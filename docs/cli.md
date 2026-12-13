@@ -34,6 +34,12 @@ Device flags are derived from `devices[].name` in the configuration. Built-in de
 
 `--limit=N` limits the run to the first `N` discovered pages. `--dry-run` prints the measurement plan without starting a run. `--open` opens the dashboard after a successful run.
 
+`--show-browser` opens a visible, maximised Chrome window for each page visit so you can watch what a run does. The emulated screen is drawn smaller to fit the window when it is larger than your screen. Use it for debugging only: drawing to the screen slows Chrome down, so the visit timings (journey LCP, CLS, INP and TTFB) are not reliable and the run should not be used as a baseline. Lighthouse still runs hidden, so its scores are unaffected. The run records `showBrowser: true` in its results.
+
+```sh
+sitesweep --desktop --limit=2 --show-browser
+```
+
 Each run replaces the results in `output.results`. If a run measures no pages, the previous results are kept.
 
 ### `baseline`

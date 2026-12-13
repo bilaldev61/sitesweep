@@ -143,6 +143,26 @@ describe('sitesweep baseline', () => {
   })
 })
 
+describe('sitesweep --show-browser', () => {
+  const plan = (args) => cli(project({ 'sitesweep.config.mjs': config({ site: { origin: ORIGIN }, pages: { source: 'urls', urls: ['/'] } }) }), [...args, '--dry-run'])
+
+  it('is listed in the help', () => {
+    assert.match(cli(project(), ['--help']).stdout, /--show-browser +open Chrome's windows/)
+  })
+
+  it('says in the plan that the numbers are not reliable', () => {
+    const result = plan(['--show-browser'])
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(result.stdout, /"browser": "page visits in visible windows \(--show-browser\) - for watching a run only: their timings are slower than real and not reliable; Lighthouse still runs hidden"/)
+  })
+
+  it('stays headless, and quiet about it, without the flag', () => {
+    const result = plan([])
+    assert.equal(result.status, 0, result.stderr)
+    assert.doesNotMatch(result.stdout, /"browser":/)
+  })
+})
+
 describe('a run that measures nothing', () => {
   it('keeps the previous results instead of deleting them', () => {
     // A site the run refuses before it measures anything: a cloud-metadata address.

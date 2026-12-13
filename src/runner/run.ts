@@ -9,7 +9,7 @@ import globalSetup from './global-setup.ts'
 import { offSite, originGuard } from './helpers/address.ts'
 import { auditRoutes, type AuditTarget, type RouteAudit } from './helpers/audit.ts'
 import { denyDownloads, findChrome } from './helpers/chrome.ts'
-import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyOut, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
+import { checkOrigin, envKey, envValue, lighthouseAudits, resolveBaseUrl, surveyOut, showBrowser, surveyTraces, usesExternalOrigin, workerCount } from './helpers/settings.ts'
 import { surveyPages, type PageType, type SurveyPage } from './helpers/sitemap.ts'
 import { stemOf } from './helpers/stem.ts'
 import { RATE_LIMIT_WINDOW_MS, apiBudget, recordApiCalls, waitForApiHeadroom } from './helpers/throttle.ts'
@@ -158,6 +158,32 @@ function requestedDevices(): DeviceSpec[] {
 // --- the preview server (what Playwright's webServer did) -----------------------
 
 /** Starts the configured preview command and waits until the origin answers. */
+
+/**
+ * --show-browser: Chrome opens with an empty window of its own, and brings it back to the front each time
+ * a page window closes. Minimising does not survive that, so the window is moved off the screen instead.
+ */
+async function hideStartWindow(browser: Browser): Promise<void> {
+  for (const page of await browser.pages()) {
+    const session = await page.createCDPSession()
+    const { windowId } = await session.send('Browser.getWindowForTarget')
+    await session.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } })
+    await session.send('Browser.setWindowBounds', { windowId, bounds: { left: -32000, top: -32000, width: 200, height: 200 } })
+    await session.detach().catch(() => {})
+  }
+}
+/**
+ * --show-browser: the emulated screen (1920x1080 for desktop) is usually larger than the window it is
+ * shown in, so Chrome would show only its top-left corner. The page keeps its emulated size and is
+ * drawn smaller to fit, the way DevTools' device mode does - only the picture on screen is scaled.
+ */
+async function fitInWindow(page: Page, profile: DeviceProfile, window: { width: number; height: number }): Promise<void> {
+  const { width, height } = profile.use.viewport
+  const scale = Math.min(1, window.width / width, window.height / height)
+  if (scale >= 1) return
+  const session = await page.createCDPSession()
+  await session.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: profile.use.deviceScaleFactor, mobile: profile.use.isMobile, scale })
+}
 async function startServer(baseUrl: string): Promise<ChildProcess> {
   const command = String(survey.site.serve.preview)
   console.log(`[survey] starting the site: ${command}`)
@@ -353,7 +379,9 @@ async function journey(browser: Browser, profile: DeviceProfile, baseUrl: string
     page.setDefaultNavigationTimeout(NAVIGATION_TIMEOUT_MS)
     page.setDefaultTimeout(ACTION_TIMEOUT_MS)
     const { width, height } = profile.use.viewport
+    const shownIn = showBrowser() ? await page.evaluate(() => ({ width: innerWidth, height: innerHeight })) : null
     await page.setViewport({ width, height, deviceScaleFactor: profile.use.deviceScaleFactor, isMobile: profile.use.isMobile, hasTouch: profile.use.hasTouch })
+    if (shownIn) await fitInWindow(page, profile, shownIn)
     await page.setUserAgent(profile.use.userAgent)
     // Installed before any document exists, exactly as the fixture's addInitScript did.
     await page.evaluateOnNewDocument(installVitalCollector, COLLECTOR)
@@ -566,7 +594,14 @@ async function main(): Promise<number> {
   process.once('SIGINT', stop)
 
   try {
-    browser = await puppeteer.launch({ executablePath: chromePath, headless: true, args: ['--disable-gpu', ...guard.chromeFlags] })
+    browser = await puppeteer.launch({
+      executablePath: chromePath,
+      headless: !showBrowser(),
+      // --show-browser: one maximised window per page; fitInWindow scales the emulated screen into it.
+      ...(showBrowser() ? { defaultViewport: null } : {}),
+      args: ['--disable-gpu', ...(showBrowser() ? ['--start-maximized'] : []), ...guard.chromeFlags],
+    })
+    if (showBrowser()) await hideStartWindow(browser).catch(() => {})
     const chromeVersion = (await browser.version()).replace(/^[^/]*\//, '')
     console.log(`[survey] driving ${chromePath} (Chrome ${chromeVersion}) - ${pages.length} pages x ${devices.map((d) => d.name).join(', ')}`)
 

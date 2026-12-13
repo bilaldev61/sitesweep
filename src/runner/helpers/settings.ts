@@ -36,6 +36,15 @@ function flag(name: string): boolean {
   return value === '1' || value === 'true' || value === 'yes'
 }
 
+/**
+ * `--show-browser`: the page visits open in visible windows instead of running headless, so a person
+ * can watch what a run does on a page. Drawing to a screen slows Chrome down, so the visit's timings are
+ * not reliable. Lighthouse stays headless, so its scores are unaffected.
+ */
+export function showBrowser(): boolean {
+  return flag('SHOW_BROWSER')
+}
+
 export function readTarget(): Target {
   const raw = envValue('TARGET').toLowerCase() || 'dev'
   if (raw !== 'dev' && raw !== 'preview' && raw !== 'custom') {
