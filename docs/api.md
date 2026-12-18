@@ -10,7 +10,7 @@ The package manifest exposes the `sitesweep` executable through `bin/sitesweep.m
 npx sitesweep --help
 ```
 
-The executable dispatches `init`, `run`, `baseline`, `dashboard`, and `noise`. CLI arguments and exit codes are documented in [docs/cli.md](cli.md).
+The executable dispatches `init`, `run`, `baseline`, `dashboard`, `noise`, and `aeo-check`. CLI arguments and exit codes are documented in [docs/cli.md](cli.md).
 
 ## Programmatic module interface
 
@@ -59,8 +59,13 @@ This request proves that configured content is available before a run starts. Se
 
 Chrome measures the target pages and loads the resources those pages request. Sitesweep does not submit forms, sign in, or complete purchases. Browser behavior and network protections are described in [the README](../README.md#where-sitesweep-connects).
 
+`sitesweep aeo-check` makes guarded HTTP GET requests to the configured site’s `robots.txt` and each
+allowed configured page. Redirects stay on the same site, and requests are checked against the same
+public/private address rules as sitemap reads. It parses the returned HTML without executing page
+JavaScript and writes results locally.
+
 ## Generated data
 
-The dashboard reads local run data. A normal run writes to `output.results`, while a baseline is copied to `output.baseline` and measured noise floors are written to `output.noise`.
+The dashboard reads local run data. A normal run writes to `output.results`, while a baseline is copied to `output.baseline` and measured noise floors are written to `output.noise`. `sitesweep aeo-check` writes its independent JSON report to `output.aeoCheck/report.json`; it does not alter survey or baseline data.
 
 No endpoint is provided for reading or mutating these files. Generate and inspect them only through the CLI or by reading the files with a separate application.

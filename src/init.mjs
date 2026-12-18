@@ -163,7 +163,7 @@ out.push('')
 writeFileSync(target, out.join('\n'), 'utf8')
 
 // The results are large (screenshots, Lighthouse reports) and per machine; keep them out of git.
-const ignoreLines = ['sitesweep-results/', 'sitesweep-baseline/']
+const ignoreLines = ['sitesweep-results/', 'sitesweep-baseline/', 'sitesweep-aeo-check/']
 if (existsSync('.gitignore')) {
   const current = readFileSync('.gitignore', 'utf8')
   const missing = ignoreLines.filter((line) => !current.split(/\r?\n/).includes(line))

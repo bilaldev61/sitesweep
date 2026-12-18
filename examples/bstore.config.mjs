@@ -344,6 +344,7 @@ const config = {
   output: {
     results: 'survey-results',
     baseline: 'survey-baseline',
+    aeoCheck: 'survey-aeo-check',
     schema: 'bstore-survey/2',
     baselineSchema: 'bstore-survey-baseline/1',
   },

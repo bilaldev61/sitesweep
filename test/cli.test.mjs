@@ -46,6 +46,7 @@ describe('sitesweep --help and unknown commands', () => {
     const result = cli(project(), ['--help'])
     assert.equal(result.status, 0)
     assert.match(result.stdout, /sitesweep noise/)
+    assert.match(result.stdout, /sitesweep aeo-check/)
   })
 
   it('refuses a command it does not know', () => {
@@ -65,7 +66,7 @@ describe('sitesweep init', () => {
     assert.match(written, new RegExp(`origin: "${ORIGIN.replace(/[.]/g, '\\.')}"`))
     assert.match(written, /urls: \["\/","\/about"\]/)
     assert.match(written, /namePattern: "Menu \\\\\(open\\\\\)"/, 'button text is escaped for a regular expression')
-    assert.equal(readFileSync(path.join(dir, '.gitignore'), 'utf8'), '# sitesweep output\nsitesweep-results/\nsitesweep-baseline/\n')
+    assert.equal(readFileSync(path.join(dir, '.gitignore'), 'utf8'), '# sitesweep output\nsitesweep-results/\nsitesweep-baseline/\nsitesweep-aeo-check/\n')
   })
 
   it('says Enter accepts a suggestion, and suggests the built site for a Vite project', () => {
@@ -92,6 +93,7 @@ describe('sitesweep init', () => {
     const ignore = readFileSync(path.join(dir, '.gitignore'), 'utf8')
     assert.match(ignore, /^node_modules\//)
     assert.equal(ignore.match(/sitesweep-results\//g).length, 1)
+    assert.equal(ignore.match(/sitesweep-aeo-check\//g).length, 1)
   })
 
   it('will not overwrite a config without --force', () => {

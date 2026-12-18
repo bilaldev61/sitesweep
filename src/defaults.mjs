@@ -167,6 +167,7 @@ export default {
   output: {
     results: 'sitesweep-results',
     baseline: 'sitesweep-baseline',
+    aeoCheck: 'sitesweep-aeo-check',
     /** Written by `sitesweep noise`: this site's own noise floors, used instead of `noise` above. */
     noise: 'sitesweep-noise.json',
     schema: 'sitesweep/2',

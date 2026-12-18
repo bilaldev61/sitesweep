@@ -202,6 +202,7 @@ Defines result paths and schema names.
 | --- | --- | --- |
 | `results` | `sitesweep-results` | Current run data and dashboard output. |
 | `baseline` | `sitesweep-baseline` | Pinned comparison baseline. |
+| `aeoCheck` | `sitesweep-aeo-check` | JSON report written by `sitesweep aeo-check`. |
 | `noise` | `sitesweep-noise.json` | Measured noise-floor file. |
 | `schema` | `sitesweep/2` | Current run schema name. |
 | `baselineSchema` | `sitesweep-baseline/1` | Baseline schema name. |

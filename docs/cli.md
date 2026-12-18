@@ -81,6 +81,31 @@ sitesweep noise --all-pages
 
 Noise floors are written to `output.noise`, or `sitesweep-noise.json` when it is not configured. Measured floors for previously selected devices are retained when a later invocation measures additional devices.
 
+### `aeo-check`
+
+Check the configured pages for deterministic answer-engine and generative-engine discoverability signals:
+
+```sh
+sitesweep aeo-check
+sitesweep aeo-check --limit=5
+```
+
+The command reads the configured sitemap or URL list, honors `pages.robots` path exclusions, and checks
+site `robots.txt` before requesting pages. A path disallowed for sitesweep is reported and not fetched.
+If `robots.txt` cannot be read (other than HTTP 404), page requests are skipped. Requests use the same
+guarded same-site network behavior as sitemap reads. The site must already be running; this command
+does not start a preview server.
+
+Checks include HTTP status, title and description metadata, robots `noindex`, canonical links, h1 presence,
+initial page text, and whether JSON-LD blocks contain valid JSON. Missing JSON-LD and canonical links are informational,
+not failures. The scan inspects initial HTML only and does not execute page JavaScript. It does not
+predict AI citations, rankings, or visibility. Explicit crawler-specific groups from `robots.txt` are
+included in the JSON report for review.
+
+Results are printed and written to `output.aeoCheck/report.json`. Findings do not fail the command; an
+incomplete scan (for example, robots.txt could not be checked or a page could not be fetched) exits
+with code `1`. `--limit=N` checks only the first N pages from the configured list.
+
 ## Global options
 
 ```text
@@ -98,3 +123,4 @@ The `SITESWEEP_CONFIG` environment variable sets the same configuration-file sel
 - `1`: a page could not be measured, such as a timeout or unavailable Lighthouse audit.
 
 Findings in the dashboard, including low scores and browser errors, do not change the run exit code.
+For `aeo-check`, findings do not change the exit code either; only an incomplete scan returns `1`.

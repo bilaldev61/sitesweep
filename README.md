@@ -64,8 +64,15 @@ sitesweep baseline             # pin the current results as the "before" run (wi
                                # first run is kept as the "before" automatically)
 sitesweep dashboard            # re-render the dashboard from the data on disk
 sitesweep noise                # measure this site's run-to-run noise (see below)
+sitesweep aeo-check            # check configured pages for crawler and structured-data signals
 sitesweep --config=other.mjs   # use another config file
 ```
+
+`sitesweep aeo-check` is an opt-in, read-only scan of the configured page list. It checks initial HTML
+metadata, page text, robots directives, and JSON-LD without running page JavaScript. Findings are advisory signals,
+not a score or prediction of AI search rankings or citations. It writes `report.json` to
+`output.aeoCheck` and leaves normal survey runs and their exit behavior unchanged. The configured site
+must already be running.
 
 sitesweep either measures a site that is already running (`site.origin`), or runs a command that
 builds and serves it (`site.serve.preview`), measures that, and stops it afterwards.

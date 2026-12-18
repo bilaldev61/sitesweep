@@ -328,6 +328,7 @@ const brealstate = {
   output: {
     results: 'survey-brealstate/results',
     baseline: 'survey-brealstate/baseline',
+    aeoCheck: 'survey-brealstate/aeo-check',
     schema: 'brealstate-survey/1',
     baselineSchema: 'brealstate-survey-baseline/1',
   },

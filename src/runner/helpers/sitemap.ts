@@ -125,7 +125,7 @@ function decodeBody(bytes: Buffer, encoding: string | undefined, source: string)
  * address inside the connection's own DNS lookup, so the address checked is the address connected
  * to. A literal IP in the URL skips DNS altogether, so it is checked here first.
  */
-async function getOnce(url: string, accept: string): Promise<IncomingMessage> {
+async function getOnce(url: string, accept: string, userAgent: string): Promise<IncomingMessage> {
   const { reach } = await originGuard()
   const target = new URL(url)
   const host = target.hostname.replace(/^\[|\]$/g, '')
@@ -142,7 +142,7 @@ async function getOnce(url: string, accept: string): Promise<IncomingMessage> {
         // A connection of its own each time: a pooled socket would skip the lookup above.
         agent: false,
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-        headers: { 'user-agent': 'sitesweep (sitemap reader)', accept, 'accept-encoding': 'gzip, deflate, br' },
+        headers: { 'user-agent': userAgent, accept, 'accept-encoding': 'gzip, deflate, br' },
       },
       resolve,
     )
@@ -161,10 +161,10 @@ const MAX_REDIRECTS = 5
  * Each hop is checked against the site the run asked for: http(s) only, same host with or without
  * `www.`, at most MAX_REDIRECTS hops. Anything else stops this fetch with the reason.
  */
-async function fetchSameSite(source: string, accept = '*/*'): Promise<IncomingMessage> {
+async function fetchSameSite(source: string, accept = '*/*', userAgent = 'sitesweep (sitemap reader)'): Promise<IncomingMessage> {
   let current = source
   for (let hop = 0; ; hop++) {
-    const response = await getOnce(current, accept).catch((error: unknown) => {
+    const response = await getOnce(current, accept, userAgent).catch((error: unknown) => {
       const slow = timedOut(error, current)
       if (slow !== error) throw slow
       throw new Error(`could not fetch ${current}: ${error instanceof Error ? error.message : String(error)}`)
@@ -189,17 +189,21 @@ async function fetchSameSite(source: string, accept = '*/*'): Promise<IncomingMe
 
 /**
  * A URL's status and text, read with the same care as a sitemap: the address checked, redirects only
- * on the same site, the same size limit. For the other requests the run makes to the site (the API
- * probe), so none of them is a plain fetch that would follow a redirect anywhere.
+ * on the same site, the same size limit. Used for the startup API probe and the AEO page checks as
+ * well, so none of those target-site reads follows a redirect anywhere.
  */
-export async function readGuarded(url: string, accept: string): Promise<{ status: number; text: string }> {
-  const response = await fetchSameSite(url, accept)
+export async function readGuarded(
+  url: string,
+  accept: string,
+  userAgent = 'sitesweep (sitemap reader)',
+): Promise<{ status: number; text: string; headers: IncomingMessage['headers'] }> {
+  const response = await fetchSameSite(url, accept, userAgent)
   const status = response.statusCode ?? 0
   const body = await readCapped(response, url).catch((error: unknown) => {
     throw timedOut(error, url)
   })
   const bytes = decodeBody(body, response.headers['content-encoding'], url)
-  return { status, text: bytes.toString('utf8') }
+  return { status, text: bytes.toString('utf8'), headers: response.headers }
 }
 
 /** Reads a file or a URL; gunzips when the bytes say gzip, whatever the name says. */
