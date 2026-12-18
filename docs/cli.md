@@ -92,7 +92,9 @@ sitesweep aeo-check --limit=5
 
 The command reads the configured sitemap or URL list, honors `pages.robots` path exclusions, and checks
 site `robots.txt` before requesting pages. A path disallowed for sitesweep is reported and not fetched.
-If `robots.txt` cannot be read (other than HTTP 404), page requests are skipped. Requests use the same
+A site with no `robots.txt` - an HTTP 4xx answer, or an HTML page such as a single-page app's
+`index.html` - is checked in full. If `robots.txt` cannot be read (HTTP 5xx or no answer), page
+requests are skipped. Requests use the same
 guarded same-site network behavior as sitemap reads. The site must already be running; this command
 does not start a preview server.
 

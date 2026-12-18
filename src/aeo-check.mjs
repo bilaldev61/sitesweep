@@ -222,12 +222,29 @@ function parseRobots(text) {
   return groups
 }
 
+/**
+ * A robots.txt path rule: `*` is any run of characters and a trailing `$` anchors the end. Matched
+ * piece by piece with indexOf rather than as a regular expression: robots.txt is written by the site,
+ * and a rule like `/*a*a*a*a*a*a*b` compiled to a regex backtracks for minutes on a long path.
+ * Leftmost matching of each piece is enough for `*`-only patterns, so this never backtracks.
+ */
 function matchesRule(pathname, rulePath) {
   if (!rulePath) return false
   const endAnchored = rulePath.endsWith('$')
-  const pattern = rulePath.replace(/\$$/, '')
-  const regex = new RegExp(`^${pattern.split('*').map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.*')}${endAnchored ? '$' : ''}`)
-  return regex.test(pathname)
+  const pieces = (endAnchored ? rulePath.slice(0, -1) : rulePath).split('*')
+  const first = pieces[0]
+  if (!pathname.startsWith(first)) return false
+  if (pieces.length === 1) return !endAnchored || pathname.length === first.length
+  let at = first.length
+  const middle = endAnchored ? pieces.slice(1, -1) : pieces.slice(1)
+  for (const piece of middle) {
+    const found = pathname.indexOf(piece, at)
+    if (found < 0) return false
+    at = found + piece.length
+  }
+  if (!endAnchored) return true
+  const last = pieces[pieces.length - 1]
+  return pathname.length - last.length >= at && pathname.endsWith(last)
 }
 
 function allowedByRobots(groups, pathname) {
@@ -235,7 +252,8 @@ function allowedByRobots(groups, pathname) {
   const selected = specific.length ? specific : groups.filter((group) => group.agents.includes('*'))
   const matching = selected.flatMap((group) => group.rules).filter((rule) => matchesRule(pathname, rule.path))
   if (!matching.length) return true
-  const mostSpecific = Math.max(...matching.map((rule) => rule.path.replace(/[*$]/g, '').length))
+  // A loop, not Math.max(...list): spreading a robots.txt's worth of rules overflows the call stack.
+  const mostSpecific = matching.reduce((longest, rule) => Math.max(longest, rule.path.replace(/[*$]/g, '').length), 0)
   return matching
     .filter((rule) => rule.path.replace(/[*$]/g, '').length === mostSpecific)
     .some((rule) => rule.allow)
@@ -259,15 +277,21 @@ async function main() {
   let robotsStatus = null
   let robotsGroups = []
   let robotsError = null
+  let robotsNote = null
 
+  // RFC 9309: a 4xx means there is no robots.txt and every page may be read; a 5xx or no answer means
+  // it could not be read, and nothing is. A single-page app with no robots.txt answers 200 with its
+  // own index.html, which is no robots.txt either - not an error, or such a site could never be checked.
   try {
     const robots = await readGuarded(robotsUrl, 'text/plain', USER_AGENT)
     robotsStatus = robots.status
-    if (robots.status === 200 && /^\s*<(?:!doctype\s+html|html\b)/i.test(robots.text)) {
-      robotsError = 'robots.txt returned an HTML document instead of robots directives'
-    } else if (robots.status === 200) {
+    if (robots.status >= 200 && robots.status < 300 && /^\s*<(?:!doctype\s+html|html\b)/i.test(robots.text)) {
+      robotsNote = 'robots.txt answered with an HTML page, so the site has none: every page may be checked'
+    } else if (robots.status >= 200 && robots.status < 300) {
       robotsGroups = parseRobots(robots.text)
-    } else if (robots.status !== 404) {
+    } else if (robots.status >= 400 && robots.status < 500) {
+      robotsNote = `robots.txt answered HTTP ${robots.status}, so the site has none: every page may be checked`
+    } else {
       robotsError = `robots.txt answered HTTP ${robots.status}`
     }
   } catch (error) {
@@ -293,7 +317,7 @@ async function main() {
       results.push(entry)
       continue
     }
-    if (robotsStatus === 200 && !allowedByRobots(robotsGroups, page.pathname)) {
+    if (!allowedByRobots(robotsGroups, page.pathname)) {
       entry.skipped = true
       entry.findings.push({
         id: 'robots-disallowed',
@@ -339,6 +363,7 @@ async function main() {
     robots: {
       status: robotsStatus,
       error: robotsError,
+      note: robotsNote,
       crawlerSpecificGroups: crawlerRules,
     },
     pages: results,
@@ -355,6 +380,7 @@ async function main() {
   writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
 
   console.log(`\naeo-check: checked ${report.summary.scanned} of ${report.summary.pages} pages; ${report.summary.skipped} skipped by robots.txt.`)
+  if (robotsNote) console.log(`  ${robotsNote}`)
   if (crawlerRules.length) console.log(`  robots.txt: ${crawlerRules.length} crawler-specific rule group(s) included in the report`)
   for (const page of results) {
     console.log(`  ${page.pathname}${page.status === null ? '' : ` [HTTP ${page.status}]`}`)
